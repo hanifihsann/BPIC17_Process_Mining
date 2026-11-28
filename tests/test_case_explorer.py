@@ -446,12 +446,17 @@ class MainWindowAnggota4IntegrationTests(unittest.TestCase):
         self.assertIn("O_Accepted", ce_page.event_table.item(3, 5).text())
         self.assertEqual(ce_page.event_table.item(2, 3).text(), "-")
         self.assertEqual(ce_page.event_table.item(2, 4).text(), "-")
+        self.assertEqual(ce_page.evidence_jump.count(), 2)
+        self.assertEqual(ce_page.evidence_jump.itemData(1), 3)
+        ce_page.evidence_jump.setCurrentIndex(1)
+        ce_page.evidence_jump.activated.emit(1)
 
         # Search Case ID in Case Explorer + Reset
         ce_page.search_input.setText("App_Fail_Order")
         ce_page.apply_search()
         self.assertEqual(ce_page.current_case_id, "App_Fail_Order")
         self.assertEqual(ce_page.event_table.rowCount(), 2)
+        self.assertTrue(ce_page.evidence_jump.isHidden())
 
         ce_page.search_input.setText("TIDAK_ADA")
         ce_page.apply_search()

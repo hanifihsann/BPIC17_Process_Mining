@@ -138,7 +138,11 @@ class ShellTests(unittest.TestCase):
         self.assertTrue(self.window.import_page.select_button.isEnabled())
         self.assertEqual(self.window.dataset_bar.name_label.toolTip(), path.name)
         self.assertEqual(self.window.dataset_bar.counts_label.text(), "1 case  /  1 event")
-        self.window.navigate("overview")
+        self.window.import_page.overview_button.click()
+        self.assertEqual(self.window.page_title.text(), "Overview")
+        self.assertTrue(self.window.import_page.import_section.isHidden())
+        self.assertTrue(self.window.import_page.overview_section.isVisible())
+        self.window.import_page.overview_tabs.setCurrentIndex(1)
         self.assertEqual(self.window.import_page.case_table.model().index(0, 0).data(), "Test_1")
 
     def test_failed_replacement_keeps_previous_dataset_and_result(self):

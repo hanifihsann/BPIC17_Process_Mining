@@ -19,13 +19,12 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
-    QSplitter,
+    QTabWidget,
     QTableView,
     QTableWidget,
     QTableWidgetItem,
@@ -33,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gui.widgets.workbench import analysis_intro, plain_label, section
 from modules.export_csv import export_cases_to_csv, export_summary_to_csv
 from modules.exercise_117 import (
     RULE_117_A,
@@ -161,6 +161,7 @@ class Exercise117Page(QWidget):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("exercise117Page")
+        self.setProperty("analysisWorkspace", True)
         self._state_mgr = state
         self._host_window = None
         self._operations_available = True
@@ -187,21 +188,10 @@ class Exercise117Page(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(10)
 
-        # 1. Control & Description Box
-        control_box = QGroupBox("Exercise 11.7 — Analisis Case, Cycle Time, & Status Penawaran")
-        control_layout = QVBoxLayout(control_box)
-
-        desc = QLabel(
-            "Menghitung lima metrik Bab 11.7:\n"
-            "• 11.7 A: Jumlah keseluruhan case (unique cases)\n"
-            "• 11.7 B: Rata-rata cycle time seluruh case (event terakhir − pertama trace asli, dalam hari)\n"
-            "• 11.7 C: Successful cases (mengandung O_Accepted) & rata-rata cycle time\n"
-            "• 11.7 D: Unsuccessful cases (mengandung O_Refused) & rata-rata cycle time\n"
-            "• 11.7 E: Canceled cases (event TERAKHIR trace adalah O_Cancelled) & rata-rata cycle time"
+        control_box, control_layout = analysis_intro(
+            "Durasi dan hasil penawaran",
+            "Bandingkan jumlah case dan cycle time. C dan D mencari event di seluruh trace, sedangkan E memeriksa event terakhir.",
         )
-        desc.setObjectName("helpText")
-        desc.setWordWrap(True)
-        control_layout.addWidget(desc)
 
         btn_row = QHBoxLayout()
         self.run_button = QPushButton("Jalankan Analisis 11.7")
@@ -216,22 +206,19 @@ class Exercise117Page(QWidget):
 
         btn_row.addWidget(self.run_button)
         btn_row.addWidget(self.reset_button)
-        btn_row.addWidget(self.open_explorer_button)
         btn_row.addWidget(self.export_csv_button)
         btn_row.addStretch(1)
         control_layout.addLayout(btn_row)
 
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
+        self.status_label = plain_label("", "helpText")
         control_layout.addWidget(self.status_label)
         root.addWidget(control_box)
 
-        # 2. Splitter for Summary Table and Case Table
-        splitter = QSplitter(Qt.Orientation.Vertical)
+        self.result_tabs = QTabWidget()
+        self.result_tabs.setDocumentMode(True)
 
         # Summary Metrics Box
-        summary_box = QGroupBox("Ringkasan Metrik Latihan 11.7 (A–E)")
-        summary_layout = QVBoxLayout(summary_box)
+        summary_box, summary_layout = section()
 
         self.summary_table = QTableWidget(5, 7)
         self.summary_table.setHorizontalHeaderLabels([
@@ -239,34 +226,34 @@ class Exercise117Page(QWidget):
             "Pertanyaan",
             "Aturan / Filter",
             "Jumlah Case",
-            "Total Case (Denom)",
-            "Persentase",
-            "Mean Cycle Time (Hari)",
+            "Total aktif",
+            "% case",
+            "Rata-rata (hari)",
         ])
         self.summary_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.summary_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.summary_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.summary_table.setAlternatingRowColors(True)
-        self.summary_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.summary_table.horizontalHeader().setStretchLastSection(True)
+        header = self.summary_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for visual, logical in enumerate((0, 3, 6, 5, 4, 2, 1)):
+            header.moveSection(header.visualIndex(logical), visual)
         self.summary_table.verticalHeader().setVisible(False)
-        for column, width in enumerate((70, 190, 200, 86, 108, 84, 145)):
+        self.summary_table.verticalHeader().setDefaultSectionSize(24)
+        for column, width in enumerate((62, 190, 220, 86, 80, 67, 118)):
             self.summary_table.setColumnWidth(column, width)
-        self.summary_table.setMinimumHeight(
-            5 * self.summary_table.verticalHeader().defaultSectionSize()
-            + self.summary_table.horizontalHeader().sizeHint().height()
-            + self.summary_table.horizontalScrollBar().sizeHint().height() + 4
-        )
         summary_layout.addWidget(self.summary_table)
-        splitter.addWidget(summary_box)
+        self.result_tabs.addTab(summary_box, "Ringkasan A–E")
 
         # Matching Cases Table Box
-        table_box = QGroupBox("Daftar Case Terpilih (Pilih baris untuk membuka Case Explorer)")
-        table_layout = QVBoxLayout(table_box)
+        table_box, table_layout = section()
 
         filter_row = QHBoxLayout()
-        filter_row.addWidget(QLabel("Kategori:"))
         self.category_combo = QComboBox()
+        self.category_combo.setAccessibleName("Kategori soal 11.7")
+        self.category_combo.setMinimumContentsLength(10)
+        self.category_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.category_combo.addItems([
             "Semua Subsoal (C, D, E)",
             "11.7 C — Successful (O_Accepted)",
@@ -274,20 +261,15 @@ class Exercise117Page(QWidget):
             "11.7 E — Canceled (Endpoint O_Cancelled)",
         ])
         self.category_combo.currentIndexChanged.connect(self._filter_table)
-        filter_row.addWidget(self.category_combo)
-
-        filter_row.addSpacing(14)
-        filter_row.addWidget(QLabel("Cari Case ID:"))
+        filter_row.addWidget(self.category_combo, 1)
         self.filter_input = QLineEdit()
-        self.filter_input.setPlaceholderText("Ketik sebagian Case ID...")
+        self.filter_input.setAccessibleName("Filter Case ID pada hasil 11.7")
+        self.filter_input.setPlaceholderText("Cari Case ID…")
         self.filter_input.textChanged.connect(self._filter_table)
-        filter_row.addWidget(self.filter_input)
+        filter_row.addWidget(self.filter_input, 1)
 
         self.table_count_label = QLabel("0 case")
         self.table_count_label.setObjectName("helpText")
-        filter_row.addSpacing(14)
-        filter_row.addWidget(self.table_count_label)
-        filter_row.addStretch()
         table_layout.addLayout(filter_row)
 
         headers = [
@@ -310,14 +292,20 @@ class Exercise117Page(QWidget):
         self.result_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.result_table.horizontalHeader().setStretchLastSection(True)
         self.result_table.setColumnWidth(0, 155)
+        self.result_table.setMinimumHeight(68)
 
         self.result_table.selectionModel().selectionChanged.connect(self._on_selection_changed)
         self.result_table.doubleClicked.connect(lambda _: self._open_selected_row())
 
-        table_layout.addWidget(self.result_table)
-        splitter.addWidget(table_box)
+        table_layout.addWidget(self.result_table, 1)
+        evidence_actions = QHBoxLayout()
+        evidence_actions.addWidget(self.table_count_label)
+        evidence_actions.addStretch()
+        evidence_actions.addWidget(self.open_explorer_button)
+        table_layout.addLayout(evidence_actions)
+        self.result_tabs.addTab(table_box, "Case terpilih")
 
-        root.addWidget(splitter, 1)
+        root.addWidget(self.result_tabs, 1)
 
     @property
     def current_state(self) -> str:

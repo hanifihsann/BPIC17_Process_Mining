@@ -12,16 +12,20 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QApplication,
     QAbstractItemView,
     QFileDialog,
-    QFormLayout,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -31,9 +35,31 @@ from PySide6.QtWidgets import (
 )
 
 from gui.widgets import DataTable
+from gui.widgets.workbench import analysis_intro, metric_strip, plain_label, section
 from gui.workers import TaskThread
 from modules.data_loader import load_xes, validate_log
 from modules.overview import calculate_overview
+
+
+class ActivityFrequencyDelegate(QStyledItemDelegate):
+    """Draw a frequency bar and its exact count in each table row."""
+
+    def paint(self, painter, option, index):
+        item = QStyleOptionViewItem(option)
+        self.initStyleOption(item, index)
+        count = item.text
+        item.text = ""
+        style = item.widget.style() if item.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, item, painter, item.widget)
+        bounds = item.rect.adjusted(8, 0, -8, 0)
+        selected = bool(item.state & QStyle.StateFlag.State_Selected)
+        bar_width = max(0, bounds.width() - 80) * (index.data(Qt.ItemDataRole.UserRole) or 0)
+        painter.save()
+        painter.setClipRect(bounds)
+        painter.fillRect(bounds.x(), bounds.center().y() - 4, round(bar_width), 8, QColor("#4f9691"))
+        painter.setPen(item.palette.highlightedText().color() if selected else QColor("#233e46"))
+        painter.drawText(bounds, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, count)
+        painter.restore()
 
 
 def _load_overview(
@@ -77,6 +103,7 @@ class ImportOverviewPage(QWidget):
     load_failed = Signal(str)
     status_changed = Signal(str)
     load_started = Signal(str)
+    overview_requested = Signal()
     _progress = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -94,88 +121,123 @@ class ImportOverviewPage(QWidget):
 
     def _build_ui(self) -> None:
         self.setObjectName("importOverviewPage")
+        self.setProperty("analysisWorkspace", True)
         root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
 
-        file_box = QGroupBox("Dataset aktif")
-        file_layout = QGridLayout(file_box)
+        self.import_section = QWidget()
+        import_layout = QVBoxLayout(self.import_section)
+        import_layout.setContentsMargins(0, 0, 0, 0)
+        import_layout.setSpacing(9)
+        root.addWidget(self.import_section, 1)
+
+        file_box, file_layout = analysis_intro(
+            "Buka event log",
+            "Pilih file .xes untuk memeriksa Case ID, aktivitas, dan timestamp sebelum analisis.",
+        )
         self.select_button = QPushButton("Pilih file XES")
+        self.select_button.setObjectName("primaryAction")
         self.select_button.clicked.connect(self._choose_file)
-        self.file_label = QLabel("Belum ada file dipilih")
+        self.overview_button = QPushButton("Buka Overview")
+        self.overview_button.setEnabled(False)
+        self.overview_button.clicked.connect(self.overview_requested.emit)
+        actions = QHBoxLayout()
+        actions.addWidget(self.select_button)
+        actions.addWidget(self.overview_button)
+        actions.addStretch()
+        file_layout.addLayout(actions)
+        self.file_label = plain_label("Belum ada file dipilih", "helpText")
         self.file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.status_label = QLabel("Siap")
-        self.status_label.setWordWrap(True)
-        file_layout.addWidget(self.select_button, 0, 0)
-        file_layout.addWidget(self.file_label, 0, 1)
-        file_layout.addWidget(QLabel("Status:"), 1, 0)
-        file_layout.addWidget(self.status_label, 1, 1)
-        root.addWidget(file_box)
+        self.status_label = plain_label("Siap memilih file", "metricCaption")
+        file_layout.addWidget(self.file_label)
+        file_layout.addWidget(self.status_label)
+        import_layout.addWidget(file_box)
 
-        validation_box = QGroupBox("Validasi dataset")
-        validation_layout = QFormLayout(validation_box)
+        validation_box, validation_layout = section("Validasi dataset")
         self.case_count_label = QLabel("-")
         self.event_count_label = QLabel("-")
+        validation_layout.addWidget(metric_strip((
+            ("Case terbaca", self.case_count_label), ("Event terbaca", self.event_count_label),
+        )))
         self.case_id_label = QLabel("-")
         self.activity_label = QLabel("-")
         self.timestamp_label = QLabel("-")
         self.lifecycle_label = QLabel("-")
         self.resource_label = QLabel("-")
-        validation_layout.addRow("Jumlah case:", self.case_count_label)
-        validation_layout.addRow("Jumlah event:", self.event_count_label)
-        validation_layout.addRow("Case ID (trace concept:name):", self.case_id_label)
-        validation_layout.addRow("Activity (event concept:name):", self.activity_label)
-        validation_layout.addRow("Timestamp (time:timestamp):", self.timestamp_label)
-        validation_layout.addRow("Lifecycle:", self.lifecycle_label)
-        validation_layout.addRow("Resource:", self.resource_label)
-        self.attributes_label = QLabel("-")
-        self.attributes_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.attributes_label.setWordWrap(True)
-        validation_layout.addRow("Atribut event dan trace:", self.attributes_label)
-        root.addWidget(validation_box)
+        fields = QGridLayout()
+        fields.setHorizontalSpacing(14)
+        fields.setVerticalSpacing(4)
+        fields.setColumnStretch(1, 1)
+        for row, (name, value) in enumerate((
+            ("Case ID", self.case_id_label), ("Aktivitas", self.activity_label),
+            ("Timestamp", self.timestamp_label), ("Lifecycle", self.lifecycle_label),
+            ("Resource", self.resource_label),
+        )):
+            fields.addWidget(plain_label(name, "metricCaption"), row, 0)
+            fields.addWidget(value, row, 1)
+        validation_layout.addLayout(fields)
+        validation_layout.addWidget(plain_label("Atribut yang tersedia", "metricCaption"))
+        self.attributes_label = plain_label("—", "helpText")
+        validation_layout.addWidget(self.attributes_label)
+        import_layout.addWidget(validation_box)
 
-        overview_box = QGroupBox("Overview")
-        overview_layout = QGridLayout(overview_box)
+        self.message_box = QTextEdit()
+        self.message_box.setReadOnly(True)
+        self.message_box.setMaximumHeight(90)
+        self.message_box.hide()
+        import_layout.addWidget(self.message_box)
+        import_layout.addStretch(1)
+
+        self.overview_section = QWidget()
+        overview_layout = QVBoxLayout(self.overview_section)
+        overview_layout.setContentsMargins(0, 0, 0, 0)
+        overview_layout.setSpacing(9)
+        root.addWidget(self.overview_section, 1)
+        overview_box, metrics = section()
         self.total_cases_label = QLabel("-")
         self.total_events_label = QLabel("-")
-        self.time_range_label = QLabel("-")
+        self.time_range_label = plain_label("—", "helpText")
         self.mean_cycle_label = QLabel("-")
-        overview_layout.addWidget(QLabel("Total cases:"), 0, 0)
-        overview_layout.addWidget(self.total_cases_label, 0, 1)
-        overview_layout.addWidget(QLabel("Total events:"), 0, 2)
-        overview_layout.addWidget(self.total_events_label, 0, 3)
-        overview_layout.addWidget(QLabel("Rentang waktu:"), 1, 0)
-        overview_layout.addWidget(self.time_range_label, 1, 1, 1, 3)
-        overview_layout.addWidget(QLabel("Rata-rata cycle time:"), 2, 0)
-        overview_layout.addWidget(self.mean_cycle_label, 2, 1, 1, 3)
-        root.addWidget(overview_box)
+        metrics.addWidget(metric_strip((
+            ("Case", self.total_cases_label), ("Event", self.total_events_label),
+            ("Rata-rata cycle time", self.mean_cycle_label),
+        )))
+        metrics.addWidget(self.time_range_label)
+        overview_layout.addWidget(overview_box)
 
-        activity_box = QGroupBox("Frekuensi aktivitas")
-        activity_layout = QVBoxLayout(activity_box)
+        self.overview_tabs = QTabWidget()
+        self.overview_tabs.setDocumentMode(True)
+        activity_box, activity_layout = section()
         self.activity_table = QTableWidget(0, 2)
-        self.activity_table.setHorizontalHeaderLabels(["Activity", "Frekuensi"])
+        self.activity_table.setHorizontalHeaderLabels(["Aktivitas", "Jumlah event"])
         self._configure_table(self.activity_table)
+        self.activity_table.setItemDelegateForColumn(1, ActivityFrequencyDelegate(self.activity_table))
+        self.activity_table.setMinimumHeight(105)
         activity_layout.addWidget(self.activity_table)
-        root.addWidget(activity_box)
+        self.overview_tabs.addTab(activity_box, "Frekuensi aktivitas")
 
-        duration_box = QGroupBox("Durasi per case")
-        duration_layout = QVBoxLayout(duration_box)
+        duration_box, duration_layout = section()
         search_layout = QHBoxLayout()
-        search_layout.addWidget(QLabel("Cari Case ID:"))
         self.case_search = QLineEdit()
-        self.case_search.setPlaceholderText("Ketik Case ID...")
+        self.case_search.setAccessibleName("Cari durasi berdasarkan Case ID")
+        self.case_search.setPlaceholderText("Cari Case ID…")
         self.case_search.textChanged.connect(self._filter_case_table)
         search_layout.addWidget(self.case_search)
         duration_layout.addLayout(search_layout)
         self.case_table = DataTable(["Case ID", "Mulai", "Selesai", "Durasi", "Durasi (hari)"])
         for column, width in enumerate((160, 200, 200, 150)):
             self.case_table.setColumnWidth(column, width)
+        self.case_table.setMinimumHeight(105)
         duration_layout.addWidget(self.case_table)
-        root.addWidget(duration_box, 1)
+        self.overview_tabs.addTab(duration_box, "Durasi per case")
+        overview_layout.addWidget(self.overview_tabs, 1)
+        self.show_section("import")
 
-        self.message_box = QTextEdit()
-        self.message_box.setReadOnly(True)
-        self.message_box.setMaximumHeight(90)
-        self.message_box.setPlaceholderText("Pesan validasi dan error akan tampil di sini.")
-        root.addWidget(self.message_box)
+    def show_section(self, key: str) -> None:
+        """Switch the active view while retaining the same dataset and worker."""
+        overview = key == "overview"
+        self.import_section.setVisible(not overview)
+        self.overview_section.setVisible(overview)
 
     @staticmethod
     def _configure_table(table: QTableWidget) -> None:
@@ -245,6 +307,7 @@ class ImportOverviewPage(QWidget):
         self._append_messages(overview.get("errors", []))
 
         self.select_button.setEnabled(True)
+        self.overview_button.setEnabled(True)
         self.dataset_loaded.emit(log, metadata, overview)
 
     @Slot(object, object, object)
@@ -316,11 +379,12 @@ class ImportOverviewPage(QWidget):
         self._case_rows = []
         self.case_table.set_rows(())
         self.message_box.clear()
+        self.message_box.hide()
 
     def _render_validation(self, metadata: dict[str, Any]) -> None:
         validation = metadata.get("validation", {})
-        self.case_count_label.setText(str(metadata.get("case_count", "-")))
-        self.event_count_label.setText(str(metadata.get("event_count", "-")))
+        self.case_count_label.setText(f"{metadata['case_count']:,}")
+        self.event_count_label.setText(f"{metadata['event_count']:,}")
 
         missing = validation.get("missing_value_counts", {})
         invalid = validation.get("invalid_value_counts", {})
@@ -330,7 +394,7 @@ class ImportOverviewPage(QWidget):
         self.case_id_label.setText(
             self._required_status(
                 "concept:name",
-                missing.get("trace:concept:name", 0),
+                missing.get("trace:concept:name", 0) + invalid.get("trace:concept:name", 0),
                 "trace" in missing_required and "concept:name" in missing_required["trace"],
             )
         )
@@ -371,8 +435,8 @@ class ImportOverviewPage(QWidget):
         return "Valid"
 
     def _render_overview(self, overview: dict[str, Any]) -> None:
-        self.total_cases_label.setText(str(overview.get("case_count", "-")))
-        self.total_events_label.setText(str(overview.get("event_count", "-")))
+        self.total_cases_label.setText(f"{overview['case_count']:,}")
+        self.total_events_label.setText(f"{overview['event_count']:,}")
 
         time_range = overview.get("time_range", {})
         self.time_range_label.setText(
@@ -385,9 +449,12 @@ class ImportOverviewPage(QWidget):
 
         frequencies = overview.get("activity_frequency", {})
         self.activity_table.setRowCount(len(frequencies))
-        for row, (activity, count) in enumerate(frequencies.items()):
+        peak = max(frequencies.values(), default=1) or 1
+        for row, (activity, count) in enumerate(sorted(frequencies.items(), key=lambda pair: -pair[1])):
             self.activity_table.setItem(row, 0, QTableWidgetItem(str(activity)))
-            self.activity_table.setItem(row, 1, QTableWidgetItem(str(count)))
+            value = QTableWidgetItem(f"{count:,}")
+            value.setData(Qt.ItemDataRole.UserRole, count / peak)
+            self.activity_table.setItem(row, 1, value)
 
         self._case_rows = [
             (
@@ -409,3 +476,4 @@ class ImportOverviewPage(QWidget):
         if not messages:
             return
         self.message_box.setPlainText("\n".join(str(message) for message in messages))
+        self.message_box.show()

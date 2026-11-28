@@ -14,9 +14,6 @@ from PySide6.QtCore import QObject, QThread, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QFormLayout,
-    QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -29,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.widgets import TaskControls
+from gui.widgets.workbench import analysis_intro, metric_strip, plain_label, section
 from modules.exercise_1122 import RULE_DESCRIPTION, analyze_1122
 
 
@@ -84,7 +82,6 @@ class Exercise1122Page(QWidget):
     ) -> None:
         super().__init__(parent)
         self._active_log: Any | None = None
-        self._active_metadata: dict[str, Any] | None = None
         self._last_result: dict[str, Any] | None = None
         self._evidence_rows: list[dict[str, Any]] = []
         self._on_open_case = on_open_case
@@ -107,14 +104,20 @@ class Exercise1122Page(QWidget):
 
     def _build_ui(self) -> None:
         self.setObjectName("exercise1122Page")
+        self.setProperty("analysisWorkspace", True)
         root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(10)
 
-        # Control & rule header
-        control_box = QGroupBox("Exercise 11.22 — O_Cancelled diikuti O_Accepted")
-        control_layout = QVBoxLayout(control_box)
-
-        self.rule_label = QLabel(f"Aturan filter: {RULE_DESCRIPTION}")
-        self.rule_label.setWordWrap(True)
+        control_box, control_layout = analysis_intro("Urutan event dalam satu case")
+        sequence = QHBoxLayout()
+        sequence.addWidget(plain_label("O_Cancelled", "eventLabel"))
+        sequence.addWidget(plain_label("diikuti oleh", "helpText"))
+        sequence.addWidget(plain_label("O_Accepted", "eventLabel"))
+        sequence.addStretch()
+        control_layout.addLayout(sequence)
+        self.rule_label = plain_label("Event lain boleh muncul di antara keduanya.", "helpText")
+        self.rule_label.setToolTip(RULE_DESCRIPTION)
         control_layout.addWidget(self.rule_label)
 
         btn_row = QHBoxLayout()
@@ -134,38 +137,24 @@ class Exercise1122Page(QWidget):
         btn_row.addStretch(1)
         control_layout.addLayout(btn_row)
 
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
+        self.status_label = plain_label("", "helpText")
         control_layout.addWidget(self.status_label)
         root.addWidget(control_box)
-
-        # Summary metrics
-        summary_box = QGroupBox("Ringkasan Hasil")
-        summary_layout = QGridLayout(summary_box)
 
         self.count_label = QLabel("-")
         self.denominator_label = QLabel("-")
         self.percentage_label = QLabel("-")
-        self.dataset_label = QLabel("Belum ada dataset aktif")
+        root.addWidget(metric_strip((
+            ("Case lolos", self.count_label), ("Total case aktif", self.denominator_label),
+            ("Persentase lolos", self.percentage_label),
+        )))
 
-        summary_layout.addWidget(QLabel("Dataset aktif:"), 0, 0)
-        summary_layout.addWidget(self.dataset_label, 0, 1, 1, 3)
-        summary_layout.addWidget(QLabel("Jumlah case lolos:"), 1, 0)
-        summary_layout.addWidget(self.count_label, 1, 1)
-        summary_layout.addWidget(QLabel("Total active cases (denominator):"), 1, 2)
-        summary_layout.addWidget(self.denominator_label, 1, 3)
-        summary_layout.addWidget(QLabel("Persentase:"), 2, 0)
-        summary_layout.addWidget(self.percentage_label, 2, 1)
-        root.addWidget(summary_box)
-
-        # Matching cases table
-        table_box = QGroupBox("Daftar Case Terpilih (Klik dua kali untuk membuka Case Explorer)")
-        table_layout = QVBoxLayout(table_box)
+        table_box, table_layout = section("Case terpilih")
 
         filter_row = QHBoxLayout()
-        filter_row.addWidget(QLabel("Filter Case ID:"))
         self.filter_input = QLineEdit()
-        self.filter_input.setPlaceholderText("Ketik sebagian Case ID...")
+        self.filter_input.setAccessibleName("Filter Case ID pada hasil 11.22")
+        self.filter_input.setPlaceholderText("Cari Case ID…")
         self.filter_input.textChanged.connect(self._filter_table)
         filter_row.addWidget(self.filter_input, 1)
         self.open_explorer_button = QPushButton("Buka di Case Explorer")
@@ -190,14 +179,6 @@ class Exercise1122Page(QWidget):
         self.result_table.itemSelectionChanged.connect(self._update_open_button_state)
         table_layout.addWidget(self.result_table)
         root.addWidget(table_box, 1)
-
-        # Error / diagnostics info
-        diag_box = QGroupBox("Status / Pesan")
-        diag_layout = QFormLayout(diag_box)
-        self.message_label = QLabel("-")
-        self.message_label.setWordWrap(True)
-        diag_layout.addRow("Keterangan:", self.message_label)
-        root.addWidget(diag_box)
 
     @staticmethod
     def _configure_table(table: QTableWidget) -> None:
@@ -301,7 +282,6 @@ class Exercise1122Page(QWidget):
     def _apply_state(self, state: str, message: str) -> None:
         self._state = state
         self.status_label.setText(message)
-        self.message_label.setText(message)
 
         has_dataset = self._active_log is not None
         running = state == "loading"
@@ -345,30 +325,12 @@ class Exercise1122Page(QWidget):
             return
 
         self._active_log = log_or_df
-        self._active_metadata = metadata if isinstance(metadata, dict) else None
         self._clear_result_widgets()
 
         if log_or_df is None:
-            self.dataset_label.setText("Belum ada dataset aktif")
             self._apply_state("no_dataset", "Dataset belum dimuat.")
             return
 
-        file_name = (
-            self._active_metadata.get("file_name")
-            if self._active_metadata
-            else None
-        )
-        case_count = (
-            self._active_metadata.get("case_count")
-            if self._active_metadata
-            else (len(log_or_df) if hasattr(log_or_df, "__len__") else "-")
-        )
-        label_text = (
-            f"{file_name} ({case_count} cases)"
-            if file_name
-            else f"Objek {type(log_or_df).__name__} aktif"
-        )
-        self.dataset_label.setText(label_text)
         self._apply_state("ready", "Dataset aktif siap. Klik 'Jalankan Analisis' untuk memulai.")
 
     @Slot()
@@ -376,9 +338,7 @@ class Exercise1122Page(QWidget):
         """Detach the current dataset and reset all UI state."""
 
         self._active_log = None
-        self._active_metadata = None
         self._clear_result_widgets()
-        self.dataset_label.setText("Belum ada dataset aktif")
         self._apply_state("no_dataset", "Dataset belum dimuat.")
 
     @Slot()
@@ -456,7 +416,7 @@ class Exercise1122Page(QWidget):
         self.count_label.setText(str(count))
         self.denominator_label.setText(str(total_cases))
         self.percentage_label.setText(f"{percentage:.2f}%")
-        self.rule_label.setText(f"Aturan filter: {result.get('rule', RULE_DESCRIPTION)}")
+        self.rule_label.setToolTip(result.get("rule", RULE_DESCRIPTION))
 
         self._populate_table(self._evidence_rows)
 

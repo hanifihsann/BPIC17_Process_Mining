@@ -1,0 +1,187 @@
+"""Regression checks for Stage 2 mining, shared state, and Petri-net controls."""
+
+import os
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import pm4py
+from pm4py.objects.log.obj import Event, EventLog, Trace
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication, QComboBox, QFileDialog, QMessageBox, QPushButton
+
+from gui.app_state import ActiveDataset
+from gui.main_window import MainWindow
+from gui.pages.process_discovery_page import PAGE_KEY, ModelPanel
+from main import setup_feature_pages
+from modules.process_discovery import MINERS, discover_process_models
+
+
+def fixture() -> EventLog:
+    log = EventLog()
+    for number, end in enumerate(("C", "D")):
+        events = [
+            Event({"concept:name": "A", "lifecycle:transition": "schedule"}),
+            Event({"concept:name": "A", "lifecycle:transition": "complete"}),
+            Event({"concept:name": "B", "lifecycle:transition": "complete"}),
+            Event({"concept:name": end, "lifecycle:transition": "complete"}),
+        ]
+        log.append(Trace(events, attributes={"concept:name": str(number)}))
+    log.append(Trace(
+        [Event({"concept:name": "Pending", "lifecycle:transition": "start"})],
+        attributes={"concept:name": "2"},
+    ))
+    for trace in log:
+        for event in trace:
+            event["time:timestamp"] = datetime(2017, 1, 1, tzinfo=timezone.utc)
+    return log
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_complete_filter_keeps_order_boundaries_and_original_log(self):
+        log = fixture()
+        original = [[dict(event) for event in trace] for trace in log]
+        with patch("pm4py.discover_petri_net_alpha", wraps=pm4py.discover_petri_net_alpha) as alpha:
+            result = discover_process_models(log)
+        projection = alpha.call_args.args[0]
+        self.assertEqual(
+            [[event["concept:name"] for event in trace] for trace in projection],
+            [["A", "B", "C"], ["A", "B", "D"]],
+        )
+        self.assertEqual([[dict(event) for event in trace] for trace in log], original)
+        self.assertEqual(tuple(result["models"]), MINERS)
+        self.assertEqual((result["case_count"], result["source_case_count"]), (2, 3))
+        self.assertEqual((result["event_count"], result["source_event_count"]), (6, 9))
+        for model in result["models"].values():
+            nodes = {node["id"]: node for node in model["nodes"]}
+            self.assertEqual(model["arcs"], len(model["edges"]))
+            self.assertTrue(any(node["initial"] for node in nodes.values()))
+            self.assertTrue(any(node["final"] for node in nodes.values()))
+            self.assertTrue(all(nodes[a]["kind"] != nodes[b]["kind"] for a, b in model["edges"]))
+
+    def test_scope_and_threshold_controls(self):
+        log = fixture()
+        with (
+            patch("pm4py.discover_petri_net_heuristics", wraps=pm4py.discover_petri_net_heuristics) as heu,
+            patch("pm4py.discover_petri_net_inductive", wraps=pm4py.discover_petri_net_inductive) as ind,
+        ):
+            result = discover_process_models(log, event_scope="all", dependency_threshold=0.8, noise_threshold=0.2)
+        self.assertIs(heu.call_args.args[0], ind.call_args.args[0])
+        self.assertEqual(heu.call_args.kwargs["dependency_threshold"], 0.8)
+        self.assertEqual(ind.call_args.kwargs["noise_threshold"], 0.2)
+        self.assertFalse(result["lifecycle_filtered"])
+        self.assertEqual((result["case_count"], result["event_count"]), (3, 9))
+        with self.assertRaisesRegex(ValueError, "antara 0 dan 1"):
+            discover_process_models(log, noise_threshold=float("nan"))
+
+    def test_auto_falls_back_and_explicit_complete_fails_clearly(self):
+        log = EventLog([Trace([Event({"concept:name": "A"}), Event({"concept:name": "B"})])])
+        self.assertFalse(discover_process_models(log)["lifecycle_filtered"])
+        with self.assertRaisesRegex(ValueError, "Tidak ada event berstatus complete"):
+            discover_process_models(log, event_scope="complete")
+        with self.assertRaisesRegex(ValueError, "Dataset tidak memiliki event"):
+            discover_process_models(EventLog(), event_scope="all")
+
+    def test_preserves_other_models_when_one_fails(self):
+        with (
+            patch("pm4py.discover_petri_net_alpha", side_effect=RuntimeError("alpha gagal")),
+            self.assertLogs("modules.process_discovery", "ERROR"),
+        ):
+            result = discover_process_models(fixture())
+        self.assertEqual(tuple(result["models"]), MINERS[1:])
+        self.assertEqual(result["errors"], {MINERS[0]: "alpha gagal"})
+
+
+class DiscoveryGuiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def wait_for(self, condition):
+        if condition():
+            return
+        loop = QEventLoop()
+        timer = QTimer(loop)
+
+        def check():
+            if condition():
+                loop.quit()
+
+        timer.timeout.connect(check)
+        timer.start(10)
+        QTimer.singleShot(12_000, loop, loop.quit)
+        loop.exec()
+        self.assertTrue(condition())
+
+    def test_discovery_page_run_export_reset_rerun_and_dataset_change(self):
+        window = MainWindow()
+        setup_feature_pages(window)
+        window.show()
+        page = window._page_widgets[PAGE_KEY]
+
+        def activate(log, filename):
+            window.state.activate(ActiveDataset(log, {
+                "file_name": filename, "case_count": len(log),
+                "event_count": sum(len(trace) for trace in log),
+            }, {}))
+
+        try:
+            window.navigate(PAGE_KEY)
+            self.assertFalse(page.task_controls.run_button.isEnabled())
+            activate(fixture(), "fixture.xes")
+            page.task_controls.run_button.click()
+            self.assertTrue(window.busy)
+            self.assertFalse(page.event_scope.isEnabled())
+            self.wait_for(lambda: not window.busy)
+            self.assertEqual(page.tabs.count(), 4)
+            self.assertIn("6/9 event", page.status_label.text())
+            page.tabs.setCurrentIndex(1)
+            panel = page.tabs.currentWidget().findChild(ModelPanel)
+            self.assertIsNotNone(panel)
+            self.app.processEvents()
+            choices = panel.findChild(QComboBox)
+            self.assertEqual(choices.currentIndex(), -1)
+            choices.setCurrentIndex(choices.findText("B"))
+            choices.textActivated.emit("B")
+            self.assertEqual(panel.view.transform().m11(), 1.0)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "petri-net"
+                save = next(button for button in panel.findChildren(QPushButton) if button.text() == "Simpan PNG")
+                with (
+                    patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "PNG")),
+                    patch.object(QMessageBox, "information") as saved,
+                ):
+                    save.click()
+                saved.assert_called_once()
+                image = QImage(str(path.with_suffix(".png")))
+                self.assertFalse(image.isNull())
+                self.assertGreater(image.width(), 100)
+
+            page.event_scope.setCurrentIndex(page.event_scope.findData("all"))
+            self.assertIn("pengaturan baru", page.status_label.text())
+            page.task_controls.reset_button.click()
+            self.assertEqual(page.tabs.count(), 0)
+            page.task_controls.rerun_button.click()
+            self.assertTrue(window.busy)
+            self.wait_for(lambda: not window.busy)
+            self.assertEqual(window.state.result(PAGE_KEY)["event_scope"], "auto")
+
+            page.task_controls.run_button.click()
+            self.wait_for(lambda: not window.busy)
+            self.assertEqual(window.state.result(PAGE_KEY)["event_scope"], "all")
+            activate(fixture(), "replacement.xes")
+            self.assertEqual(page.tabs.count(), 0)
+            self.assertFalse(page.task_controls.rerun_button.isEnabled())
+        finally:
+            explorer = window._page_widgets["case_explorer"]
+            self.wait_for(lambda: not window.busy and not explorer.is_indexing())
+            window.close()
+            window.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()

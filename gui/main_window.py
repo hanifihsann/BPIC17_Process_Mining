@@ -116,6 +116,7 @@ class MainWindow(QMainWindow):
     """Host one import panel and coordinate tasks across feature pages."""
 
     operations_available = Signal(bool)
+    task_started = Signal(str)
     task_failed = Signal(str, str)
 
     def __init__(self) -> None:
@@ -138,6 +139,7 @@ class MainWindow(QMainWindow):
         self.import_page.dataset_loaded.connect(self._dataset_loaded)
         self.import_page.dataset_validation_failed.connect(self._validation_failed)
         self.import_page.load_failed.connect(self._load_failed)
+        self.import_page.overview_requested.connect(lambda: self.navigate("overview"))
         self.state.dataset_changed.connect(self._active_dataset_changed)
         self.feedback.display("Siap. Pilih file XES untuk mulai.")
         self.navigate("import")
@@ -155,7 +157,7 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(222)
+        sidebar.setFixedWidth(208)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(16, 22, 16, 16)
         sidebar_layout.setSpacing(4)
@@ -225,14 +227,9 @@ class MainWindow(QMainWindow):
         page_key = tuple(PAGES)[row]
         self.page_title.setText(PAGES[page_key])
         if page_key in ("import", "overview"):
+            self.import_page.show_section(page_key)
             self.stack.setCurrentWidget(self.import_scroll)
-            if page_key == "overview":
-                # The existing combined panel places the label in its Overview section.
-                overview_section = self.import_page.total_cases_label.parentWidget()
-                top = overview_section.mapTo(self.import_page, overview_section.rect().topLeft())
-                self.import_scroll.verticalScrollBar().setValue(top.y() - 8)
-            else:
-                self.import_scroll.verticalScrollBar().setValue(0)
+            self.import_scroll.verticalScrollBar().setValue(0)
             return
         self.stack.setCurrentWidget(self._page_widgets[page_key])
 
@@ -296,6 +293,7 @@ class MainWindow(QMainWindow):
         self.state.clear_result(task.page_key)
         self.feedback.display(f"{task.description} sedang berjalan…", "busy")
         self._sync_controls()
+        self.task_started.emit(task.page_key)
         thread.start()
         return True
 

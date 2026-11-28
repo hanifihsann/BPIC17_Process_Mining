@@ -7,8 +7,6 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -21,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.widgets import TaskControls
+from gui.widgets.workbench import analysis_intro, plain_label, section
 from modules.exercise_115_118 import analyze_115_118
 
 
@@ -41,6 +40,7 @@ class Exercise115118Page(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("exercise115118Page")
+        self.setProperty("analysisWorkspace", True)
         self._host_window: Any | None = None
         self._active_log: Any | None = None
         self._active_metadata: dict[str, Any] | None = None
@@ -61,25 +61,22 @@ class Exercise115118Page(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(10)
 
-        control_box = QGroupBox("Exercise 11.15 & 11.18 — Repeated Complete Activity")
-        control_layout = QVBoxLayout(control_box)
-        description = QLabel(
-            "Kedua latihan menghitung W_Assess Potential Fraud hanya jika "
-            "lifecycle:transition bernilai complete. Exercise 11.18 menambahkan "
-            "syarat minimal dua occurrence oleh resource yang sama dan teridentifikasi."
+        control_box, control_layout = analysis_intro(
+            "Pemeriksaan fraud berulang",
+            "Hitung event complete pada W_Assess Potential Fraud. Untuk 11.18, dua event harus dikerjakan oleh resource teridentifikasi yang sama.",
         )
-        description.setWordWrap(True)
-        control_layout.addWidget(description)
 
         self.task_controls = TaskControls("Jalankan Analisis")
         control_layout.addWidget(self.task_controls)
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
+        self.status_label = plain_label("", "helpText")
         control_layout.addWidget(self.status_label)
         root.addWidget(control_box)
 
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
         self._count_labels: dict[str, QLabel] = {}
         self._table_widgets: dict[str, QTableWidget] = {}
         self._open_buttons: dict[str, QPushButton] = {}
@@ -87,12 +84,12 @@ class Exercise115118Page(QWidget):
 
         self._add_exercise_tab(
             "11.15",
-            "Exercise 11.15",
+            "11.15 · Complete berulang",
             ("Case ID", "Complete count", "Posisi event bukti", "Rincian event complete"),
         )
         self._add_exercise_tab(
             "11.18",
-            "Exercise 11.18",
+            "11.18 · Resource sama",
             (
                 "Case ID",
                 "Resource ID",
@@ -108,18 +105,17 @@ class Exercise115118Page(QWidget):
     ) -> None:
         page = QWidget()
         layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 7, 0, 0)
 
-        summary_box = QGroupBox("Ringkasan")
-        summary_layout = QFormLayout(summary_box)
-        count_label = QLabel("-")
-        summary_label = QLabel("Belum ada hasil.")
-        summary_label.setWordWrap(True)
-        summary_layout.addRow("Jumlah case yang memenuhi:", count_label)
-        summary_layout.addRow("Keterangan:", summary_label)
-        layout.addWidget(summary_box)
-
-        table_box = QGroupBox("Case terpilih dan event bukti")
-        table_layout = QVBoxLayout(table_box)
+        table_box, table_layout = section()
+        stats = QHBoxLayout()
+        count_label = plain_label("—", "analysisValue")
+        count_label.setAccessibleName("Jumlah case yang memenuhi aturan")
+        stats.addWidget(count_label)
+        summary_label = plain_label("Belum ada hasil.", "helpText")
+        stats.addWidget(summary_label, 1)
+        table_layout.addLayout(stats)
+        table_layout.addWidget(plain_label("Bukti per case", "analysisHeading"))
         table = QTableWidget(0, len(headers))
         table.setHorizontalHeaderLabels(headers)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

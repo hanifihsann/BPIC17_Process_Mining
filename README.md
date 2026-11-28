@@ -61,19 +61,33 @@ Sebelum presentasi, ekstrak dataset dan siapkan folder tujuan untuk menyimpan CS
 | Langkah | Aksi di aplikasi | Yang ditunjukkan |
 |---|---|---|
 | 1. Impor dan validasi | **Import Dataset → Pilih file XES**, lalu pilih `BPI Challenge 2017.xes`. Tunggu status **siap digunakan**. | Dataset aktif, atribut yang tersedia, **31.509 case** dan **1.202.267 event**. |
-| 2. Overview | Buka **Overview**. Gulir ke tabel durasi dan cari satu Case ID bila perlu. | Rentang waktu, frekuensi aktivitas, dan rata-rata durasi **21,8996 hari**. Durasi dihitung dari timestamp event terakhir dikurangi event pertama pada trace asli. |
-| 3. Exercise 11.7 | Buka **Exercise 11.7 → Jalankan Analisis 11.7**. | A dan B merangkum jumlah case dan durasi. C memilih trace yang memuat `O_Accepted`, D memilih trace yang memuat `O_Refused`, dan E memilih trace yang berakhir dengan `O_Cancelled`. |
+| 2. Overview | Klik **Buka Overview** setelah impor. Pilih **Frekuensi aktivitas** untuk melihat distribusi event atau **Durasi per case** untuk mencari berdasarkan Case ID. | Rentang waktu, frekuensi aktivitas, dan rata-rata durasi **21,8996 hari**. Durasi dihitung dari timestamp event terakhir dikurangi event pertama pada trace asli. |
+| 3. Exercise 11.7 | Buka **Exercise 11.7 → Jalankan Analisis 11.7**. Lihat tab **Ringkasan A–E** dan **Case terpilih**. | A dan B merangkum jumlah case dan durasi. C memilih trace yang memuat `O_Accepted`, D memilih trace yang memuat `O_Refused`, dan E memilih trace yang berakhir dengan `O_Cancelled`. |
 | 4. Exercise 11.15 dan 11.18 | Buka **Exercise 11.15 & 11.18 → Jalankan Analisis**. Pindah antara kedua tab hasil. | **13 case** memiliki minimal dua event fraud berstatus `complete`. Di antaranya, **3 case** memiliki minimal dua event tersebut oleh resource yang sama. |
 | 5. Exercise 11.22 | Buka **Exercise 11.22 → Jalankan Analisis**. | **902 dari 31.509 case (2,862674%)** memiliki `O_Cancelled` sebelum `O_Accepted` dalam trace yang sama. Event lain boleh berada di antaranya. |
-| 6. Bukti event | Pada hasil 11.22, klik dua kali baris `Application_428409768`. Di **Case Explorer**, gulir ke kedua event yang disorot. | Trace lengkap berisi 45 event. `O_Cancelled` ada di urutan **#19** dan `O_Accepted` di **#43**. Untuk bukti 11.18, buka `Application_1221917431` dari tab 11.18 dan tunjukkan event **#60** dan **#74**, keduanya oleh `User_144`. |
+| 6. Bukti event | Pada hasil 11.22, klik dua kali baris `Application_428409768`. Gunakan pemilih bukti di **Case Explorer** untuk melompat ke event yang disorot. | Trace lengkap berisi 45 event. `O_Cancelled` ada di urutan **#19** dan `O_Accepted` di **#43**. Untuk bukti 11.18, buka `Application_1221917431` dari tab 11.18 dan tunjukkan event **#60** dan **#74**, keduanya oleh `User_144`. |
 | 7. Ekspor | Buka **Export Results → Ekspor Ringkasan ke CSV…**. Lalu pilih kategori **11.22** dan klik **Ekspor Daftar Case ke CSV…**. | Buka kedua file. Ringkasan berisi **8 baris jawaban** setelah ketiga menu latihan dijalankan. Daftar 11.22 berisi **902 baris case** beserta posisi dan timestamp bukti. |
 | 8. Reset dan jalankan ulang | Kembali ke **Exercise 11.22**, klik **Reset hasil**, lalu **Jalankan ulang**. | Hasil muncul kembali dari dataset aktif yang sama dan jumlahnya tetap 902 case. |
 
 Case Explorer menampilkan nomor urut mulai dari **1**, sedangkan kolom **Posisi Evidence (0-based)** di CSV dimulai dari **0**. Jika tombol ekspor belum aktif, jalankan latihan yang sesuai dengan kategori yang dipilih. Impor file baru yang berhasil mengosongkan hasil sebelumnya.
 
-## Tahap 2: Process Discovery
+## Tahap 2 — Process Discovery
 
-Pilih **Process Discovery**, impor XES, lalu klik **Jalankan 3 Miner**. Ketiga algoritma menerima event log yang sama dan hasilnya ditampilkan sebagai tiga model **Petri net** yang bisa dibandingkan. Pengaturan *dependency threshold* mengubah kekuatan relasi yang dipakai Heuristic Miner; *noise threshold* mengatur perilaku yang disaring Inductive Miner. Nilai awal masing-masing adalah `0.5` dan `0.0`. Alpha Miner menggunakan relasi directly-follows, causality, parallel, dan choice sebagaimana materi. Alpha memiliki batasan pada loop pendek, noise, serta log yang tidak lengkap; karena itu hasil ketiga miner sebaiknya dipahami bersama kualitas keterwakilan log. Lingkaran pada model adalah place, kotak adalah aktivitas, dan `τ` adalah transisi tak terlihat.
+1. Impor file XES, lalu buka **Process Discovery**. Ketiga miner memakai urutan event yang sama dari dataset aktif.
+2. Pilih **Cakupan event**. **Otomatis** memakai event berstatus `complete` bila setidaknya satu event lengkap tersedia, lalu mengabaikan trace yang menjadi kosong. **Hanya lifecycle complete** mensyaratkan event `complete`. **Semua event** memakai seluruh lifecycle.
+3. Atur **Heuristics · dependency** (awal `0,50`) dan **Inductive · noise** (awal `0,00`) bila diperlukan, lalu klik **Jalankan 3 Miner**. Progress menunjukkan miner yang sedang berjalan.
+4. Buka **Bandingkan** untuk melihat jumlah place, transisi berlabel dan tak terlihat, arc, serta waktu tiap miner. Pilih tab miner untuk membuka Petri net. Lingkaran adalah place, kotak adalah aktivitas, dan `τ` adalah transisi tak terlihat. Label **Awal** dan **Akhir** menunjukkan marking dan jumlah token.
+5. Gunakan **Pas layar** untuk menampilkan seluruh diagram, **Fokus aktivitas** untuk melompat ke aktivitas yang dipilih, atau **Jendela besar** untuk presentasi. Seret diagram untuk bergeser dan gunakan **Ctrl + roda mouse** untuk zoom. **Simpan PNG** menyimpan seluruh diagram. **Jalankan ulang** memakai pengaturan eksekusi terakhir. Gunakan **Jalankan 3 Miner** untuk menerapkan pengaturan yang baru dipilih.
+
+Alpha Miner membentuk model dari relasi langsung antaraktivitas. Heuristics Miner mempertimbangkan frekuensi dan kekuatan relasi. Inductive Miner memecah perilaku menjadi pola seperti urutan, pilihan, paralel, dan loop. [Dokumentasi API discovery PM4Py](https://processintelligence.solutions/app/pm4py/api/api/pm4py.discovery.html)
+
+Pada BPIC17 versi 1, cakupan **Otomatis** menggunakan **475.306 dari 1.202.267 event**, **31.509 case**, dan **24 aktivitas**. Dengan ambang awal, hasilnya sebagai berikut.
+
+| Miner | Place | Transisi berlabel | Transisi τ | Arc |
+|---|---:|---:|---:|---:|
+| Alpha | 25 | 24 | 0 | 87 |
+| Heuristics | 49 | 24 | 70 | 220 |
+| Inductive | 34 | 24 | 29 | 114 |
 
 Hasil lengkap 11.7 A–E, perbandingan dengan materi, dan contoh bukti ada di laporan. Mean 11.7 D dan E dikonfirmasi dengan hitung ulang langsung dari timestamp XES karena angkanya berbeda dari slide. [Laporan audit dan screenshot bukti](docs/test_report.md)
 
@@ -84,7 +98,7 @@ Hasil lengkap 11.7 A–E, perbandingan dengan materi, dan contoh bukti ada di la
 .\.venv\Scripts\python.exe -m tests.verify_bpic17 ".\data\BPI Challenge 2017.xes"
 ```
 
-Audit terakhir mencatat **76 tes lulus**. Perintah kedua menjalankan alur GUI pada BPIC17 asli, memeriksa delapan jawaban serta evidence, membaca kembali CSV, dan mengulang analisis. Sesuaikan path XES bila file disimpan di folder lain. Untuk menyimpan screenshot baru tanpa menimpa bukti di repositori, tambahkan `--screenshots .\data\screenshots`. [Matriks pengujian](docs/test_matrix.md)
+Audit mencatat **81 tes lulus**, termasuk alur Process Discovery, pilihan lifecycle, reset, dan ekspor PNG. Perintah kedua menjalankan alur GUI Tahap 1 pada BPIC17 asli, memeriksa delapan jawaban serta evidence, membaca kembali CSV, dan mengulang analisis. Sesuaikan path XES bila file disimpan di folder lain. Untuk menyimpan screenshot, tambahkan `--screenshots .\data\screenshots`. [Matriks pengujian Tahap 1](docs/test_matrix.md)
 
 ## Struktur dan kontribusi
 

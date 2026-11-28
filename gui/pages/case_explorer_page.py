@@ -15,10 +15,9 @@ from PySide6.QtGui import QBrush, QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QGroupBox,
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
-    QLabel,
     QLineEdit,
     QPushButton,
     QSplitter,
@@ -29,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.widgets import DataTable
+from gui.widgets.workbench import plain_label, section
 from gui.workers import TaskThread
 from modules.case_explorer import (
     CaseIndex,
@@ -87,16 +87,17 @@ class CaseExplorerPage(QWidget):
 
     def _build_ui(self) -> None:
         self.setObjectName("caseExplorerPage")
+        self.setProperty("analysisWorkspace", True)
         root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(10)
 
-        # Search & control bar
-        search_box = QGroupBox("Case Explorer — Pencarian && Inspeksi Trace Asli")
-        search_layout = QVBoxLayout(search_box)
+        search_box, search_layout = section()
 
         controls_row = QHBoxLayout()
-        controls_row.addWidget(QLabel("Cari Case ID:"))
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Masukkan Case ID atau sebagian ID...")
+        self.search_input.setAccessibleName("Cari Case ID")
+        self.search_input.setPlaceholderText("Cari Case ID atau sebagian ID…")
         self.search_input.returnPressed.connect(self.apply_search)
         controls_row.addWidget(self.search_input, 1)
 
@@ -110,17 +111,17 @@ class CaseExplorerPage(QWidget):
         controls_row.addWidget(self.reset_button)
         search_layout.addLayout(controls_row)
 
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
+        self.status_label = plain_label("", "helpText")
         search_layout.addWidget(self.status_label)
         root.addWidget(search_box)
 
         # Split view: Case list (left) & full event trace (right)
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
 
-        case_list_box = QGroupBox("Daftar Case")
-        case_list_layout = QVBoxLayout(case_list_box)
-        self.case_count_label = QLabel("Total case: 0")
+        case_list_box, case_list_layout = section("Daftar case")
+        case_list_box.setMinimumWidth(165)
+        self.case_count_label = plain_label("0 case", "helpText")
         case_list_layout.addWidget(self.case_count_label)
 
         self.case_table = DataTable(["Case ID", "Event", "Mulai", "Selesai"])
@@ -131,22 +132,29 @@ class CaseExplorerPage(QWidget):
         case_list_layout.addWidget(self.case_table)
         splitter.addWidget(case_list_box)
 
-        trace_box = QGroupBox("Detail Event Trace (Seluruh Event Asli)")
-        trace_layout = QVBoxLayout(trace_box)
-        self.case_header_label = QLabel("Belum ada case dipilih.")
-        self.case_header_label.setWordWrap(True)
+        trace_box, trace_layout = section("Trace asli")
+        self.case_header_label = plain_label("Belum ada case dipilih.", "metricCaption")
         trace_layout.addWidget(self.case_header_label)
+        self.evidence_jump = QComboBox()
+        self.evidence_jump.setAccessibleName("Lompat ke event bukti")
+        self.evidence_jump.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.evidence_jump.setMinimumContentsLength(11)
+        self.evidence_jump.activated.connect(self._jump_to_evidence)
+        self.evidence_jump.hide()
+        trace_layout.addWidget(self.evidence_jump)
 
         self.event_table = QTableWidget(0, 6)
         self.event_table.setHorizontalHeaderLabels(
             ["No.", "Timestamp", "Activity", "Lifecycle", "Resource", "Evidence"]
         )
         self._configure_table(self.event_table)
+        self.event_table.horizontalHeader().moveSection(2, 1)
         trace_layout.addWidget(self.event_table)
         splitter.addWidget(trace_box)
 
         splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 2)
+        splitter.setStretchFactor(1, 3)
+        splitter.setSizes([225, 650])
         root.addWidget(splitter, 1)
 
     @staticmethod
@@ -226,7 +234,7 @@ class CaseExplorerPage(QWidget):
 
         self.search_input.clear()
         self.case_table.set_rows(())
-        self.event_table.setRowCount(0)
+        self._clear_trace()
         self.case_count_label.setText("Total case: 0")
         self.case_header_label.setText("Belum ada case dipilih.")
 
@@ -313,7 +321,7 @@ class CaseExplorerPage(QWidget):
         self.search_input.clear()
         self._current_case_id = None
         self._current_evidence = None
-        self.event_table.setRowCount(0)
+        self._clear_trace()
         self.case_header_label.setText("Belum ada case dipilih.")
 
         if self._active_log is None or self._case_index is None:
@@ -346,7 +354,7 @@ class CaseExplorerPage(QWidget):
         if not matches:
             self._current_case_id = None
             self._current_evidence = None
-            self.event_table.setRowCount(0)
+            self._clear_trace()
             self.case_header_label.setText(f"Case '{query}' tidak ditemukan.")
             self._apply_state("empty", f"Tidak ditemukan case untuk kata kunci '{query}'.")
             return
@@ -359,7 +367,7 @@ class CaseExplorerPage(QWidget):
         else:
             self._current_case_id = None
             self._current_evidence = None
-            self.event_table.setRowCount(0)
+            self._clear_trace()
             self.case_header_label.setText("Pilih case dari hasil pencarian.")
             self._apply_state(
                 "ready",
@@ -400,7 +408,7 @@ class CaseExplorerPage(QWidget):
         if not detail["found"]:
             self._current_case_id = None
             self._current_evidence = None
-            self.event_table.setRowCount(0)
+            self._clear_trace()
             self.case_header_label.setText(f"Case '{case_id}' tidak ditemukan.")
             self._apply_state("empty", f"Case '{case_id}' tidak ditemukan pada dataset aktif.")
             return
@@ -410,15 +418,7 @@ class CaseExplorerPage(QWidget):
         self._select_case_in_list(detail["case_id"])
         self._render_trace(detail)
 
-        evidence_count = len(detail["evidence_positions"])
-        header_parts = [
-            f"Case ID: {detail['case_id']}",
-            f"Jumlah event: {detail['event_count']}",
-        ]
-        if evidence_count > 0:
-            seqs = ", ".join(f"#{p + 1}" for p in detail["evidence_positions"])
-            header_parts.append(f"Evidence disorot pada urutan: {seqs}")
-        self.case_header_label.setText(" | ".join(header_parts))
+        self.case_header_label.setText(f"{detail['case_id']}  ·  {detail['event_count']} event")
 
         self._apply_state(
             "loaded",
@@ -445,21 +445,23 @@ class CaseExplorerPage(QWidget):
 
     def _render_trace(self, detail: dict[str, Any]) -> None:
         events = detail["events"]
+        self.evidence_jump.clear()
         self.event_table.setRowCount(len(events))
 
         bold_font = QFont()
         bold_font.setBold(True)
         bg_brush = QBrush(self._EVIDENCE_BG)
         fg_brush = QBrush(self._EVIDENCE_FG)
-        first_evidence_row: int | None = None
 
         for row_idx, event in enumerate(events):
             lifecycle = event.get("lifecycle")
             resource = event.get("resource")
             is_evidence = bool(event.get("is_evidence", False))
             evidence_role = event.get("evidence_role")
-            if is_evidence and first_evidence_row is None:
-                first_evidence_row = row_idx
+            if is_evidence:
+                self.evidence_jump.addItem(
+                    f"Bukti #{event['seq']} · {event['activity']}", row_idx
+                )
 
             evidence_text = f"Evidence ({evidence_role})" if is_evidence else "-"
             values = (
@@ -481,12 +483,24 @@ class CaseExplorerPage(QWidget):
                     item.setFont(bold_font)
                 self.event_table.setItem(row_idx, col_idx, item)
 
-        if first_evidence_row is not None:
-            first_item = self.event_table.item(first_evidence_row, 0)
-            if first_item is not None:
-                self.event_table.scrollToItem(
-                    first_item, QAbstractItemView.ScrollHint.PositionAtCenter
-                )
+        self.evidence_jump.setVisible(self.evidence_jump.count() > 0)
+        if self.evidence_jump.count():
+            self._jump_to_evidence(0)
+        else:
+            self.event_table.scrollToTop()
+
+    def _clear_trace(self) -> None:
+        self.event_table.setRowCount(0)
+        self.evidence_jump.clear()
+        self.evidence_jump.hide()
+
+    @Slot(int)
+    def _jump_to_evidence(self, index: int) -> None:
+        row = self.evidence_jump.itemData(index)
+        if row is not None:
+            item = self.event_table.item(row, 0)
+            if item is not None:
+                self.event_table.scrollToItem(item, QAbstractItemView.ScrollHint.PositionAtCenter)
 
     @Slot(QModelIndex)
     def _on_case_clicked(self, index: QModelIndex) -> None:

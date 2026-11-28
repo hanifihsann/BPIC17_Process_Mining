@@ -1,312 +1,446 @@
-"""Process discovery page for comparing three Petri-net miners."""
+"""Process Discovery workspace for comparing three Petri-net models."""
 
 from __future__ import annotations
 
-import math
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QBrush, QPainter, QPen, QPolygonF
+from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (
-    QDoubleSpinBox,
+    QComboBox,
     QDialog,
-    QFormLayout,
-    QGraphicsEllipseItem,
-    QGraphicsLineItem,
-    QGraphicsPolygonItem,
-    QGraphicsRectItem,
-    QGraphicsScene,
-    QGraphicsTextItem,
-    QGraphicsView,
-    QGroupBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QMessageBox,
+    QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from gui.widgets import TaskControls
-from modules.process_discovery import discover_process_models
+from gui.widgets import DataTable, TaskControls
+from gui.widgets.petri_net_view import PetriNetView
+from modules.process_discovery import MINERS, discover_process_models
 
 
-class PetriNetView(QGraphicsView):
-    """Draw a compact Petri net without an external Graphviz installation."""
-
-    def __init__(self, model: dict[str, Any], parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        scene = QGraphicsScene(self)
-        self.setScene(scene)
-        self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
-        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
-        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
-        nodes = model["nodes"]
-        edges = model["edges"]
-        by_id = {node["id"]: node for node in nodes}
-        incoming: dict[str, list[str]] = {node["id"]: [] for node in nodes}
-        outgoing: dict[str, list[str]] = {node["id"]: [] for node in nodes}
-        for source, target in edges:
-            outgoing[source].append(target)
-            incoming[target].append(source)
-
-        roots = [n["id"] for n in nodes if n["initial"]]
-        roots = roots or [node["id"] for node in nodes if not incoming[node["id"]]]
-        levels = {node_id: 0 for node_id in roots}
-        queue = list(roots)
-        while queue:
-            current = queue.pop(0)
-            for target in outgoing[current]:
-                next_level = levels[current] + 1
-                if target not in levels or next_level < levels[target]:
-                    levels[target] = next_level
-                    queue.append(target)
-        max_level = max(levels.values(), default=0)
-        for node in nodes:
-            levels.setdefault(node["id"], max_level + 1)
-        columns: dict[int, list[dict[str, Any]]] = {}
-        for node in nodes:
-            columns.setdefault(levels[node["id"]], []).append(node)
-        positions: dict[str, tuple[float, float]] = {}
-        for level, column in columns.items():
-            for row, node in enumerate(sorted(column, key=lambda item: item["id"])):
-                positions[node["id"]] = (90 + level * 190, 70 + row * 105)
-
-        for source, target in edges:
-            x1, y1 = positions[source]
-            x2, y2 = positions[target]
-            line = QGraphicsLineItem(x1, y1, x2, y2)
-            line.setPen(QPen(QBrush(Qt.GlobalColor.darkGray), 1.5))
-            line.setZValue(-1)
-            line.setToolTip(f"{by_id[source]['label'] or source} → {by_id[target]['label'] or target}")
-            scene.addItem(line)
-            angle = math.atan2(y2 - y1, x2 - x1)
-            tip = QPointF(x2 - 19 * math.cos(angle), y2 - 19 * math.sin(angle))
-            wing_a = QPointF(tip.x() - 8 * math.cos(angle - math.pi / 6),
-                             tip.y() - 8 * math.sin(angle - math.pi / 6))
-            wing_b = QPointF(tip.x() - 8 * math.cos(angle + math.pi / 6),
-                             tip.y() - 8 * math.sin(angle + math.pi / 6))
-            arrow = QGraphicsPolygonItem(QPolygonF([tip, wing_a, wing_b]))
-            arrow.setBrush(QBrush(Qt.GlobalColor.darkGray))
-            arrow.setPen(QPen(Qt.PenStyle.NoPen))
-            arrow.setZValue(-1)
-            scene.addItem(arrow)
-
-        for node in nodes:
-            x, y = positions[node["id"]]
-            if node["kind"] == "place":
-                item = QGraphicsEllipseItem(x - 15, y - 15, 30, 30)
-                item.setBrush(QBrush(Qt.GlobalColor.white))
-                item.setPen(QPen(QBrush(Qt.GlobalColor.darkBlue), 2))
-                token_count = node["initial"] or node["final"]
-                if token_count:
-                    token = QGraphicsEllipseItem(x - 4, y - 4, 8, 8)
-                    token.setBrush(QBrush(Qt.GlobalColor.darkBlue))
-                    token.setPen(QPen(Qt.PenStyle.NoPen))
-                    token.setZValue(1)
-                    scene.addItem(token)
-                item.setToolTip(f"Tempat {node['id']} · token awal {node['initial']} · token akhir {node['final']}")
-            else:
-                width = min(170, max(66, len(node["label"]) * 8 + 24))
-                item = QGraphicsRectItem(x - width / 2, y - 19, width, 38)
-                item.setBrush(QBrush(Qt.GlobalColor.white))
-                item.setPen(QPen(QBrush(Qt.GlobalColor.darkCyan), 2))
-                text = QGraphicsTextItem(node["label"])
-                text.setDefaultTextColor(Qt.GlobalColor.darkBlue)
-                text.setTextWidth(width - 8)
-                text.setPos(x - width / 2 + 4, y - 13)
-                text.setZValue(1)
-                scene.addItem(text)
-                item.setToolTip("Transisi tak terlihat (τ)" if node["label"] == "τ" else node["label"])
-            scene.addItem(item)
-        max_rows = max((len(column) for column in columns.values()), default=1)
-        scene.setSceneRect(0, 0, 180 + max(columns.keys(), default=0) * 190, 100 + max_rows * 105)
-        self.setMinimumHeight(360)
-        self.setBackgroundBrush(QBrush(Qt.GlobalColor.white))
-
-    def zoom_by(self, factor: float) -> None:
-        current = self.transform().m11()
-        target = max(0.3, min(3.0, current * factor))
-        self.scale(target / current, target / current)
-
-    def reset_zoom(self) -> None:
-        self.resetTransform()
+PAGE_KEY = "process_discovery"
+MINER_GUIDES = {
+    "Alpha Miner": "Membentuk model dari relasi langsung antaraktivitas. Loop pendek dan noise dapat memengaruhi hasil.",
+    "Heuristics Miner": "Memakai frekuensi dan kekuatan hubungan antaraktivitas. Ambang dependency menyaring hubungan yang lemah.",
+    "Inductive Miner": "Membagi perilaku secara rekursif menjadi urutan, pilihan, paralel, dan loop.",
+}
 
 
-def _zoom_toolbar(view: PetriNetView, on_expand: Any = None) -> QWidget:
-    toolbar = QWidget()
-    row = QHBoxLayout(toolbar)
-    row.setContentsMargins(0, 0, 0, 0)
-    zoom_label = QLabel("100%")
+def _label(text: str = "", role: str = "") -> QLabel:
+    label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    if role:
+        label.setObjectName(role)
+    return label
 
-    def update_label() -> None:
-        zoom_label.setText(f"{round(view.transform().m11() * 100)}%")
 
-    zoom_out = QPushButton("−")
-    zoom_out.setToolTip("Perkecil diagram")
-    zoom_out.clicked.connect(lambda: (view.zoom_by(1 / 1.25), update_label()))
-    zoom_in = QPushButton("+")
-    zoom_in.setToolTip("Perbesar diagram")
-    zoom_in.clicked.connect(lambda: (view.zoom_by(1.25), update_label()))
-    zoom_reset = QPushButton("Ukuran 100%")
-    zoom_reset.clicked.connect(lambda: (view.reset_zoom(), update_label()))
-    row.addWidget(QLabel("Zoom:"))
-    row.addWidget(zoom_out)
-    row.addWidget(zoom_label)
-    row.addWidget(zoom_in)
-    row.addWidget(zoom_reset)
-    if on_expand is not None:
-        expand = QPushButton("Buka jendela besar")
-        expand.clicked.connect(on_expand)
-        row.addWidget(expand)
-    row.addStretch(1)
-    return toolbar
+class ModelPanel(QWidget):
+    """One model with canvas controls and accessible textual counts."""
+
+    def __init__(self, name: str, model: dict[str, Any], *, expanded: bool = False) -> None:
+        super().__init__()
+        self._name = name
+        self._model = model
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 9, 12, 10)
+        layout.setSpacing(7)
+
+        metrics = _label(
+            f"{model['places']} place  ·  {model['visible_transitions']} transisi berlabel  ·  "
+            f"{model['silent_transitions']} τ  ·  {model['arcs']} arc  ·  {model['duration_seconds']:.2f} dtk",
+            "discoveryMetrics",
+        )
+        metrics.setToolTip(MINER_GUIDES[name])
+        self.view = PetriNetView(model)
+        activity = QComboBox()
+        activity.setAccessibleName("Fokus ke aktivitas di diagram")
+        activity.setPlaceholderText("Fokus aktivitas…")
+        activity.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        activity.setMinimumContentsLength(11)
+        activity.setMaximumWidth(240)
+        activity.addItems(sorted({
+            node["label"] for node in model["nodes"] if node["kind"] == "transition" and not node["silent"]
+        }, key=str.casefold))
+        activity.setEnabled(activity.count() > 0)
+        activity.textActivated.connect(self.view.focus_activity)
+        heading = QHBoxLayout()
+        heading.addWidget(metrics, 1)
+        heading.addWidget(activity)
+        layout.addLayout(heading)
+
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(5)
+        self.zoom = QLabel()
+        self.zoom.setMinimumWidth(40)
+        self.zoom.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.view.zoom_changed.connect(lambda scale: self.zoom.setText(f"{scale}%"))
+        self.zoom.setText("100%")
+
+        zoom_out = self._button("−", "Perkecil diagram", lambda: self.view.zoom_by(1 / 1.25))
+        zoom_in = self._button("+", "Perbesar diagram", lambda: self.view.zoom_by(1.25))
+        zoom_out.setFixedWidth(31)
+        zoom_in.setFixedWidth(31)
+        toolbar.addWidget(zoom_out)
+        toolbar.addWidget(self.zoom)
+        toolbar.addWidget(zoom_in)
+        toolbar.addWidget(self._button("Pas layar", "Paskan seluruh diagram ke layar", self.view.fit_model))
+        toolbar.addWidget(self._button("100%", "Tampilkan diagram pada ukuran 100%", self.view.reset_zoom))
+        toolbar.addStretch()
+        if not expanded:
+            toolbar.addWidget(self._button("Jendela besar", "Buka diagram di jendela besar", self._enlarge))
+        toolbar.addWidget(self._button("Simpan PNG", "Simpan gambar seluruh diagram", self._save))
+        layout.addLayout(toolbar)
+        layout.addWidget(self.view, 1)
+        legend = _label(
+            "Lingkaran: place  ·  Kotak: aktivitas  ·  τ: transisi tak terlihat  ·  "
+            "Awal/Akhir: marking",
+            "helpText",
+        )
+        layout.addWidget(legend)
+        self._dialog: QDialog | None = None
+
+    @staticmethod
+    def _button(text: str, accessible_name: str, action) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName("discoveryButton")
+        button.setAccessibleName(accessible_name)
+        button.setToolTip(accessible_name)
+        button.clicked.connect(action)
+        return button
+
+    def _enlarge(self) -> None:
+        if self._dialog is None:
+            dialog = QDialog(self)
+            dialog.setWindowTitle(f"{self._name} · Process Discovery")
+            dialog.setWindowModality(Qt.WindowModality.WindowModal)
+            panel = ModelPanel(self._name, self._model, expanded=True)
+            QVBoxLayout(dialog).addWidget(panel)
+            self._dialog = dialog
+        self._dialog.showMaximized()
+
+    def _save(self) -> None:
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "Simpan diagram Petri net", self._name.lower().replace(" ", "_") + ".png", "PNG (*.png)"
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        if path.suffix.lower() != ".png":
+            path = path.with_suffix(".png")
+        try:
+            self.view.save_png(path)
+        except OSError as error:
+            QMessageBox.warning(self, "Gagal menyimpan PNG", str(error))
+        else:
+            QMessageBox.information(self, "Diagram tersimpan", f"PNG tersimpan di {path}.")
+
 
 class ProcessDiscoveryPage(QWidget):
-    """Compare Alpha, Heuristic, and Inductive Miner models for one XES log."""
+    """Configure, run, and inspect Alpha, Heuristics, and Inductive Miner."""
+
+    progress_changed = Signal(int, str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("processDiscovery")
         self.host_window: Any | None = None
+        self._dataset = None
+        self._result: dict[str, Any] | None = None
+        self._loading = False
+        self._model_pages: dict[QWidget, tuple[str, dict[str, Any]]] = {}
         self._build_ui()
+        self.progress_changed.connect(self._update_progress, Qt.ConnectionType.QueuedConnection)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        intro = QLabel(
-            "Temukan model proses berbentuk Petri net dari dataset XES aktif. "
-            "Ketiga miner memakai log dan aktivitas yang sama supaya hasilnya dapat dibandingkan."
-        )
-        intro.setWordWrap(True)
-        root.addWidget(intro)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(10)
 
-        settings = QGroupBox("Pengaturan Miner")
-        settings_row = QHBoxLayout(settings)
-        form = QFormLayout()
-        self.dependency_threshold = QDoubleSpinBox()
-        self.dependency_threshold.setRange(0.0, 1.0)
-        self.dependency_threshold.setSingleStep(0.05)
-        self.dependency_threshold.setValue(0.5)
-        self.dependency_threshold.setToolTip("Ambang hubungan aktivitas pada Heuristic Miner.")
-        self.noise_threshold = QDoubleSpinBox()
-        self.noise_threshold.setRange(0.0, 1.0)
-        self.noise_threshold.setSingleStep(0.05)
-        self.noise_threshold.setValue(0.0)
-        self.noise_threshold.setToolTip("Ambang noise untuk Inductive Miner; 0 mempertahankan semua perilaku.")
-        form.addRow("Heuristic · dependency threshold", self.dependency_threshold)
-        form.addRow("Inductive · noise threshold", self.noise_threshold)
-        settings_row.addLayout(form)
+        settings = QFrame()
+        settings.setObjectName("discoverySettings")
+        form = QGridLayout(settings)
+        form.setContentsMargins(13, 10, 13, 10)
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(5)
+        self.event_scope = QComboBox()
+        self.event_scope.addItem("Otomatis", "auto")
+        self.event_scope.addItem("Hanya lifecycle complete", "complete")
+        self.event_scope.addItem("Semua event", "all")
+        self.event_scope.setAccessibleName("Cakupan event")
+        self.event_scope.setToolTip("Otomatis memakai event complete bila tersedia; jika tidak, memakai semua event.")
+        self.event_scope.setMinimumContentsLength(8)
+        self.event_scope.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.dependency_threshold = self._threshold(
+            0.5, "Ambang dependency Heuristics", "Nilai lebih tinggi menyaring hubungan yang lebih lemah."
+        )
+        self.noise_threshold = self._threshold(
+            0.0, "Ambang noise Inductive", "Nilai 0 memakai Inductive Miner tanpa penyaringan noise."
+        )
+        for column, (title, widget) in enumerate((
+            ("Cakupan event", self.event_scope),
+            ("Heuristics · dependency", self.dependency_threshold),
+            ("Inductive · noise", self.noise_threshold),
+        )):
+            label = _label(title, "discoveryField")
+            label.setBuddy(widget)
+            form.addWidget(label, 0, column)
+            form.addWidget(widget, 1, column)
+            form.setColumnStretch(column, 1)
         self.task_controls = TaskControls("Jalankan 3 Miner")
-        settings_row.addWidget(self.task_controls, 1)
+        self.task_controls.rerun_button.setToolTip("Ulangi dengan pengaturan yang dipakai saat terakhir dijalankan.")
+        form.addWidget(self.task_controls, 2, 0, 1, 3)
         root.addWidget(settings)
 
-        self.status_label = QLabel("Impor dataset XES untuk memulai process discovery.")
-        self.status_label.setWordWrap(True)
+        self.status_label = _label("Otomatis memakai event complete bila tersedia.", "helpText")
+        self.status_label.setAccessibleName("Status Process Discovery")
         root.addWidget(self.status_label)
+
+        panel = QFrame()
+        panel.setObjectName("surface")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(1, 1, 1, 1)
+        self.result_stack = QStackedWidget()
+        self.empty_page = QWidget()
+        empty = QVBoxLayout(self.empty_page)
+        empty.setContentsMargins(22, 14, 22, 14)
+        empty.setSpacing(8)
+        empty.addStretch()
+        self.empty_title = _label("", "sectionTitle")
+        self.empty_text = _label("", "helpText")
+        self.empty_text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        for label in (self.empty_title, self.empty_text):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty.addWidget(label)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, len(MINERS))
+        self.progress.setTextVisible(False)
+        self.progress.setFixedWidth(180)
+        self.progress.setAccessibleName("Kemajuan miner")
+        empty.addWidget(self.progress, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.import_button = QPushButton("Buka Import Dataset")
+        self.import_button.setObjectName("discoveryButton")
+        self.import_button.clicked.connect(self._open_import)
+        empty.addWidget(self.import_button, alignment=Qt.AlignmentFlag.AlignHCenter)
+        empty.addStretch()
+
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        root.addWidget(self.tabs, 1)
-        self._show_message("Belum ada hasil process discovery.")
+        self.tabs.currentChanged.connect(self._show_model)
+        self.result_stack.addWidget(self.empty_page)
+        self.result_stack.addWidget(self.tabs)
+        panel_layout.addWidget(self.result_stack)
+        root.addWidget(panel, 1)
 
-    def _show_message(self, message: str) -> None:
-        self.tabs.clear()
-        label = QLabel(message)
-        label.setWordWrap(True)
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.tabs.addTab(label, "Hasil")
+        self.event_scope.currentIndexChanged.connect(self._settings_changed)
+        self.dependency_threshold.valueChanged.connect(self._settings_changed)
+        self.noise_threshold.valueChanged.connect(self._settings_changed)
+        self._show_empty(
+            "Siapkan event log",
+            "Impor dataset XES untuk membandingkan Petri net dari Alpha, Heuristics, dan Inductive Miner.",
+            offer_import=True,
+        )
+
+    @staticmethod
+    def _threshold(value: float, name: str, description: str) -> QDoubleSpinBox:
+        stepper = QDoubleSpinBox()
+        stepper.setRange(0.0, 1.0)
+        stepper.setSingleStep(0.05)
+        stepper.setValue(value)
+        stepper.setAccessibleName(name)
+        stepper.setToolTip(description)
+        return stepper
+
+    def _show_empty(self, title: str, message: str, *, offer_import: bool = False) -> None:
+        self._clear_tabs()
+        self.empty_title.setText(title)
+        self.empty_text.setText(message)
+        self.import_button.setVisible(offer_import)
+        self.progress.setVisible(self._loading)
+        self.result_stack.setCurrentWidget(self.empty_page)
+
+    def _clear_tabs(self) -> None:
+        self._model_pages.clear()
+        while self.tabs.count():
+            widget = self.tabs.widget(0)
+            self.tabs.removeTab(0)
+            widget.deleteLater()
 
     def bind_main_window(self, window: Any) -> TaskControls:
         self.host_window = window
         self.task_controls.run_requested.connect(self._run)
         window.state.dataset_changed.connect(self._dataset_changed)
         window.state.result_changed.connect(self._result_changed)
+        window.task_started.connect(self._task_started)
         window.task_failed.connect(self._task_failed)
-        if window.state.has_result("process_discovery"):
-            self._render(window.state.result("process_discovery"))
+        window.operations_available.connect(self._operations_available)
+        self._dataset_changed(window.state.dataset)
+        if window.state.has_result(PAGE_KEY):
+            self._result_changed(PAGE_KEY)
         return self.task_controls
 
-    def _dataset_changed(self, _dataset: Any) -> None:
-        self._show_message("Dataset berubah. Jalankan ulang ketiga miner untuk membandingkan model.")
+    @Slot()
+    def _open_import(self) -> None:
+        if self.host_window is not None:
+            self.host_window.navigate("import")
 
+    @Slot(object)
+    def _dataset_changed(self, dataset: Any) -> None:
+        self._dataset = dataset
+        self._result = None
+        self._loading = False
+        if dataset is None:
+            self.status_label.setText("Otomatis memakai event complete bila tersedia.")
+            self._show_empty("Siapkan event log", "Impor dataset XES sebelum menjalankan miner.", offer_import=True)
+        else:
+            self.status_label.setText("Dataset siap. Atur cakupan event dan ambang, lalu jalankan ketiga miner.")
+            self._show_empty("Bandingkan tiga model", "Ketiga miner akan memproses event yang sama dari dataset aktif.")
+
+    @Slot(bool)
+    def _operations_available(self, available: bool) -> None:
+        for widget in (self.event_scope, self.dependency_threshold, self.noise_threshold):
+            widget.setEnabled(available)
+
+    @Slot()
+    def _settings_changed(self) -> None:
+        if self._result is not None:
+            self._show_result_status(self._result)
+
+    def _settings(self) -> tuple[str, float, float]:
+        return self.event_scope.currentData(), self.dependency_threshold.value(), self.noise_threshold.value()
+
+    @Slot()
     def _run(self) -> None:
-        threshold = self.dependency_threshold.value()
-        noise = self.noise_threshold.value()
-        self.status_label.setText("Alpha, Heuristic, dan Inductive Miner sedang dijalankan…")
-        accepted = self.host_window.run_task(
-            "process_discovery",
-            "Process discovery · 3 miner",
+        scope, dependency, noise = self._settings()
+        self.host_window.run_task(
+            PAGE_KEY, "Process Discovery",
             lambda dataset: discover_process_models(
-                dataset.log, dependency_threshold=threshold, noise_threshold=noise
+                dataset.log, event_scope=scope, dependency_threshold=dependency,
+                noise_threshold=noise, progress=self.progress_changed.emit,
             ),
         )
-        if not accepted:
-            self.status_label.setText("Impor dataset XES sebelum menjalankan process discovery.")
 
+    @Slot(str)
+    def _task_started(self, page_key: str) -> None:
+        if page_key == PAGE_KEY:
+            self._loading = True
+            self.progress.setValue(0)
+            self._show_empty("Menjalankan Process Discovery", "Model akan muncul setelah penambangan selesai.")
+            self.status_label.setText("Menyiapkan event log…")
+
+    @Slot(int, str)
+    def _update_progress(self, completed: int, message: str) -> None:
+        if self._loading:
+            self.progress.setValue(completed)
+            self.status_label.setText(message)
+
+    @Slot(str)
     def _result_changed(self, page_key: str) -> None:
-        if page_key != "process_discovery":
+        if page_key != PAGE_KEY:
             return
-        if self.host_window.state.has_result(page_key):
-            self._render(self.host_window.state.result(page_key))
-        else:
-            self._show_message("Hasil direset. Jalankan kembali ketiga miner.")
+        self._loading = False
+        self._result = self.host_window.state.result(page_key)
+        if self._result is not None:
+            self._render(self._result)
+        elif self._dataset is not None:
+            self.status_label.setText("Dataset siap. Jalankan Process Discovery untuk melihat hasil.")
+            self._show_empty("Hasil belum tersedia", "Jalankan 3 Miner untuk memakai pengaturan saat ini.")
 
+    @Slot(str, str)
     def _task_failed(self, page_key: str, message: str) -> None:
-        if page_key == "process_discovery":
-            self.status_label.setText(f"Process discovery gagal: {message}")
+        if page_key == PAGE_KEY:
+            self._loading = False
+            self.status_label.setText("Process Discovery gagal.")
+            self._show_empty("Model belum dapat dibuat", message)
+
+    def _show_result_status(self, result: dict[str, Any]) -> None:
+        scope = "Lifecycle complete" if result["lifecycle_filtered"] else "Semua event"
+        complete = f"{len(result['models'])}/{len(MINERS)} model"
+        used = (result["event_scope"], result["dependency_threshold"], result["noise_threshold"])
+        message = (
+            f"{complete}  ·  {scope}  ·  {result['case_count']:,}/{result['source_case_count']:,} case  ·  "
+            f"{result['event_count']:,}/{result['source_event_count']:,} event  ·  {result['activity_count']:,} aktivitas"
+        )
+        if self._settings() != used:
+            message += "\nKlik Jalankan 3 Miner untuk menerapkan pengaturan baru."
+        self.status_label.setText(message)
 
     def _render(self, result: dict[str, Any]) -> None:
-        self.tabs.clear()
-        lifecycle = " · memakai event lifecycle complete" if result["lifecycle_filtered"] else ""
-        self.status_label.setText(
-            f"Dataset: {result['case_count']:,} case · {result['event_count']:,} event · "
-            f"{result['activity_count']} aktivitas{lifecycle}"
-        )
-        for name, model in result["models"].items():
-            page = QWidget()
-            layout = QVBoxLayout(page)
-            stats = QLabel(
-                f"{model['places']} tempat · {model['visible_transitions']} aktivitas · "
-                f"{model['silent_transitions']} transisi τ · {model['arcs']} arc · "
-                f"{model['duration_seconds']:.2f} detik"
-            )
-            stats.setWordWrap(True)
-            layout.addWidget(stats)
-            view = PetriNetView(model)
-            layout.addWidget(_zoom_toolbar(
-                view, lambda _checked=False, current_model=model, model_name=name: self._open_large_view(
-                    current_model, model_name
-                )
-            ))
-            layout.addWidget(view, 1)
-            self.tabs.addTab(page, name)
+        self._clear_tabs()
+        self._show_result_status(result)
+        self.tabs.addTab(self._summary(result), "Bandingkan")
+        for name in MINERS:
+            if name in result["models"]:
+                page = QWidget()
+                QVBoxLayout(page).setContentsMargins(0, 0, 0, 0)
+                self._model_pages[page] = (name, result["models"][name])
+                self.tabs.addTab(page, name)
+        self.result_stack.setCurrentWidget(self.tabs)
 
-        guide = QWidget()
-        layout = QVBoxLayout(guide)
-        notes = QLabel(
-            "Alpha Miner memakai relasi directly-follows: causality, parallel, dan choice. "
-            "Materi Alpha menjelaskan keterbatasannya pada loop panjang 1 dan 2, noise, "
-            "log tidak lengkap, transisi berlabel sama, dan model yang belum tentu sound.\n\n"
-            "Heuristic Miner menggunakan frekuensi serta kekuatan dependency; ambang dapat "
-            "menyaring hubungan yang lemah. Inductive Miner memecah log secara rekursif "
-            "menjadi pola sequence, parallel, choice, dan loop. Ketiga hasil adalah model "
-            "berdasarkan bukti log yang tersedia, jadi keterwakilan dan kelengkapan log tetap penting.\n\n"
-            "Lingkaran = place, kotak = aktivitas, τ = transisi tak terlihat, panah = alur token. "
-            "Gulir untuk berpindah pada model besar."
-        )
-        notes.setWordWrap(True)
-        notes.setAlignment(Qt.AlignmentFlag.AlignTop)
-        layout.addWidget(notes)
+    @Slot(int)
+    def _show_model(self, index: int) -> None:
+        page = self.tabs.widget(index)
+        if page in self._model_pages:
+            name, model = self._model_pages.pop(page)
+            page.layout().addWidget(ModelPanel(name, model))
+
+    def _summary(self, result: dict[str, Any]) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        page = QWidget()
+        page.setObjectName("discoverySummary")
+        scroll.setWidget(page)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(14, 10, 14, 12)
+        layout.setSpacing(7)
+        layout.addWidget(_label(
+            f"Pengaturan hasil ini · dependency {result['dependency_threshold']:.2f} · "
+            f"noise {result['noise_threshold']:.2f}",
+            "discoveryMetrics",
+        ))
+        table = DataTable(("Miner", "Place", "Berlabel", "τ", "Arc", "Waktu"))
+        table.setAccessibleName("Perbandingan jumlah node, arc dan waktu tiap miner")
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        table.setFixedHeight(header.sizeHint().height() + table.verticalHeader().defaultSectionSize() * len(MINERS) + 4)
+        rows = []
+        for name in MINERS:
+            model = result["models"].get(name)
+            if model is None:
+                rows.append((name, "—", "—", "—", "—", "Gagal"))
+            else:
+                rows.append((name, model["places"], model["visible_transitions"], model["silent_transitions"],
+                             model["arcs"], f"{model['duration_seconds']:.2f} dtk"))
+        table.set_rows(rows)
+        layout.addWidget(table)
+        if result["errors"]:
+            details = "\n".join(f"{name} — {message}" for name, message in result["errors"].items())
+            layout.addWidget(_label(details, "discoveryError"))
+        else:
+            layout.addWidget(_label("Pilih tab miner untuk membuka diagramnya.", "helpText"))
+        layout.addSpacing(5)
+        layout.addWidget(_label("Cara membaca hasil", "discoveryMetrics"))
+        for name, explanation in MINER_GUIDES.items():
+            layout.addWidget(_label(f"{name} — {explanation}", "helpText"))
         layout.addStretch()
-        self.tabs.addTab(guide, "Panduan membaca")
-
-    def _open_large_view(self, model: dict[str, Any], name: str) -> None:
-        dialog = QDialog(self)
-        dialog.setWindowTitle(f"{name} · Process Discovery")
-        dialog.resize(1250, 800)
-        layout = QVBoxLayout(dialog)
-        view = PetriNetView(model)
-        layout.addWidget(_zoom_toolbar(view))
-        layout.addWidget(view, 1)
-        dialog.setWindowState(dialog.windowState() | Qt.WindowState.WindowMaximized)
-        dialog.exec()
-
+        return scroll

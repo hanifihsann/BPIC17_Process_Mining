@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Slot
-from PySide6.QtWidgets import QComboBox, QFileDialog, QGroupBox, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFileDialog, QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from gui.app_state import AppState
+from gui.widgets.workbench import analysis_intro, plain_label
 from modules.export_csv import case_export_rows, export_cases_to_csv, export_completed_summary_to_csv
 
 
@@ -54,33 +55,48 @@ class ExportPage(QWidget):
         self._update_status()
 
     def _build_ui(self) -> None:
+        self.setProperty("analysisWorkspace", True)
         layout = QVBoxLayout(self)
-        summary = QGroupBox("Ringkasan jawaban")
-        summary_layout = QVBoxLayout(summary)
-        description = QLabel("Simpan semua latihan yang sudah dihitung pada dataset aktif.")
-        description.setWordWrap(True)
-        summary_layout.addWidget(description)
+        layout.setContentsMargins(0, 0, 0, 0)
+        files, file_layout = analysis_intro("Simpan hasil analisis", "Format CSV dengan encoding UTF-8 BOM.")
+        file_layout.addSpacing(5)
+
+        summary = QHBoxLayout()
+        summary_copy = QVBoxLayout()
+        summary_copy.setSpacing(3)
+        summary_copy.addWidget(plain_label("Ringkasan jawaban", "analysisHeading"))
+        summary_copy.addWidget(plain_label("Metrik dari semua latihan yang sudah dihitung.", "helpText"))
+        summary.addLayout(summary_copy, 1)
         self.btn_export_summary = QPushButton("Ekspor Ringkasan ke CSV…")
         self.btn_export_summary.setObjectName("primaryAction")
         self.btn_export_summary.clicked.connect(self._export_summary)
-        summary_layout.addWidget(self.btn_export_summary)
-        layout.addWidget(summary)
+        summary.addWidget(self.btn_export_summary)
+        file_layout.addLayout(summary)
 
-        cases = QGroupBox("Daftar case dan bukti event")
-        cases_layout = QVBoxLayout(cases)
+        file_layout.addSpacing(6)
+        divider = QFrame()
+        divider.setObjectName("metricDivider")
+        divider.setFixedHeight(1)
+        file_layout.addWidget(divider)
+        file_layout.addSpacing(6)
+
+        file_layout.addWidget(plain_label("Daftar case dan bukti event", "analysisHeading"))
+        file_layout.addWidget(plain_label("Pilih satu latihan atau kategori untuk menyimpan detailnya.", "helpText"))
+        actions = QHBoxLayout()
         self.category_combo = QComboBox()
         self.category_combo.setAccessibleName("Latihan atau kategori case")
+        self.category_combo.setMinimumContentsLength(10)
+        self.category_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.category_combo.addItems([label for label, _, _ in CASE_SELECTIONS])
         self.category_combo.currentIndexChanged.connect(self._sync_buttons)
-        cases_layout.addWidget(self.category_combo)
+        actions.addWidget(self.category_combo, 1)
         self.btn_export_cases = QPushButton("Ekspor Daftar Case ke CSV…")
         self.btn_export_cases.clicked.connect(self._export_cases)
-        cases_layout.addWidget(self.btn_export_cases)
-        layout.addWidget(cases)
+        actions.addWidget(self.btn_export_cases)
+        file_layout.addLayout(actions)
 
-        self.status_label = QLabel()
-        self.status_label.setWordWrap(True)
-        self.status_label.setObjectName("helpText")
+        layout.addWidget(files)
+        self.status_label = plain_label("", "helpText")
         layout.addWidget(self.status_label)
         layout.addStretch()
 

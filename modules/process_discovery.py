@@ -1,87 +1,136 @@
-"""Process discovery with three complementary PM4Py miners."""
+"""Run the three PM4Py miners on one ordered event projection."""
 
 from __future__ import annotations
 
-from copy import deepcopy
+import logging
+from collections.abc import Callable
 from time import perf_counter
 from typing import Any
 
 import pm4py
+from pm4py.objects.log.obj import Event, EventLog, Trace
+from pm4py.objects.petri_net.obj import Marking, PetriNet
 
 
-def _model_summary(net: Any, initial: Any, final: Any, elapsed: float) -> dict[str, Any]:
-    places = sorted(net.places, key=lambda place: place.name)
-    transitions = sorted(net.transitions, key=lambda transition: transition.name)
-    place_ids = {place: f"p{index}" for index, place in enumerate(places)}
-    transition_ids = {transition: f"t{index}" for index, transition in enumerate(transitions)}
-    nodes = []
-    for place in places:
-        nodes.append({
-            "id": place_ids[place], "kind": "place", "label": "",
-            "initial": initial.get(place, 0), "final": final.get(place, 0),
-        })
-    for transition in transitions:
-        nodes.append({
-            "id": transition_ids[transition], "kind": "transition",
-            "label": transition.label or "τ", "initial": 0, "final": 0,
-        })
-    edges = []
-    for arc in net.arcs:
-        source = place_ids.get(arc.source, transition_ids.get(arc.source))
-        target = place_ids.get(arc.target, transition_ids.get(arc.target))
-        edges.append((source, target))
+LOGGER = logging.getLogger(__name__)
+MINERS = ("Alpha Miner", "Heuristics Miner", "Inductive Miner")
+EVENT_SCOPES = ("auto", "complete", "all")
+
+
+def _is_complete(event: Event) -> bool:
+    lifecycle = event.get("lifecycle:transition")
+    return isinstance(lifecycle, str) and lifecycle.strip().casefold() == "complete"
+
+
+def _project_log(log: EventLog, scope: str) -> tuple[EventLog, set[str], bool]:
+    """Keep case boundaries and event order, projecting only activity names."""
+    complete_only = scope == "complete" or (
+        scope == "auto" and any(_is_complete(event) for trace in log for event in trace)
+    )
+    projected = EventLog()
+    activities = set()
+    for trace in log:
+        events = []
+        for event in trace:
+            if complete_only and not _is_complete(event):
+                continue
+            name = event.get("concept:name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Setiap event yang dianalisis harus memiliki nama aktivitas berupa teks.")
+            activities.add(name)
+            events.append(Event({"concept:name": name}))
+        if events:
+            projected.append(Trace(events))
+    if not projected:
+        if complete_only:
+            raise ValueError("Tidak ada event berstatus complete. Pilih Semua event untuk memakai seluruh log.")
+        raise ValueError("Dataset tidak memiliki event untuk dianalisis.")
+    return projected, activities, complete_only
+
+
+def _model_summary(net: PetriNet, initial: Marking, final: Marking, elapsed: float) -> dict[str, Any]:
+    places = sorted(net.places, key=lambda place: str(place.name))
+    transitions = sorted(net.transitions, key=lambda transition: (transition.label or "", str(transition.name)))
+    ids = {place: f"p{index}" for index, place in enumerate(places)}
+    ids.update({transition: f"t{index}" for index, transition in enumerate(transitions)})
+
+    nodes = [
+        {"id": ids[place], "kind": "place", "label": str(place.name),
+         "initial": initial.get(place, 0), "final": final.get(place, 0), "silent": False}
+        for place in places
+    ]
+    nodes.extend(
+        {"id": ids[transition], "kind": "transition", "label": transition.label or "τ",
+         "initial": 0, "final": 0, "silent": transition.label is None}
+        for transition in transitions
+    )
+    arcs = sorted((ids[arc.source], ids[arc.target], arc.weight) for arc in net.arcs)
+    visible = sum(transition.label is not None for transition in transitions)
     return {
         "nodes": nodes,
-        "edges": edges,
+        "edges": [(source, target) for source, target, _ in arcs],
+        "arc_weights": {(source, target): weight for source, target, weight in arcs},
         "places": len(places),
         "transitions": len(transitions),
-        "visible_transitions": sum(t.label is not None for t in transitions),
-        "silent_transitions": sum(t.label is None for t in transitions),
-        "arcs": len(edges),
+        "visible_transitions": visible,
+        "silent_transitions": len(transitions) - visible,
+        "arcs": len(arcs),
         "duration_seconds": elapsed,
     }
 
 
 def discover_process_models(
-    log: Any, *, dependency_threshold: float = 0.5, noise_threshold: float = 0.0
+    log: EventLog,
+    *,
+    dependency_threshold: float = 0.5,
+    noise_threshold: float = 0.0,
+    event_scope: str = "auto",
+    progress: Callable[[int, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Mine Alpha, Heuristic, and Inductive Petri nets from the active log."""
-    mining_log = deepcopy(log)
-    def is_complete(event: Any) -> bool:
-        return str(event.get("lifecycle:transition") or "").strip().lower() == "complete"
+    """Mine Petri nets and retain successful models if one miner fails."""
+    if not isinstance(log, EventLog):
+        raise TypeError("Process Discovery memerlukan EventLog PM4Py dari impor XES.")
+    if event_scope not in EVENT_SCOPES:
+        raise ValueError("Pilihan cakupan event tidak dikenal.")
+    if not (0.0 <= dependency_threshold <= 1.0 and 0.0 <= noise_threshold <= 1.0):
+        raise ValueError("Ambang dependency dan noise harus berada di antara 0 dan 1.")
 
-    completed_events = sum(is_complete(event) for trace in mining_log for event in trace)
-    if completed_events:
-        for trace in mining_log:
-            trace[:] = [event for event in trace if is_complete(event)]
-        mining_log[:] = [trace for trace in mining_log if trace]
-
+    if progress:
+        progress(0, "Menyiapkan log untuk ketiga miner…")
+    source_events = sum(len(trace) for trace in log)
+    mining_log, activities, complete_only = _project_log(log, event_scope)
     configurations = (
-        ("Alpha Miner", lambda: pm4py.discover_petri_net_alpha(mining_log)),
-        (
-            "Heuristic Miner",
-            lambda: pm4py.discover_petri_net_heuristics(
-                mining_log, dependency_threshold=dependency_threshold
-            ),
-        ),
-        (
-            "Inductive Miner",
-            lambda: pm4py.discover_petri_net_inductive(
-                mining_log, noise_threshold=noise_threshold, multi_processing=False
-            ),
+        lambda: pm4py.discover_petri_net_alpha(mining_log),
+        lambda: pm4py.discover_petri_net_heuristics(mining_log, dependency_threshold=dependency_threshold),
+        lambda: pm4py.discover_petri_net_inductive(
+            mining_log, noise_threshold=noise_threshold, multi_processing=False
         ),
     )
-    models: dict[str, Any] = {}
-    for name, discover in configurations:
+    models, errors = {}, {}
+    for index, (name, discover) in enumerate(zip(MINERS, configurations)):
+        if progress:
+            progress(index, f"Menjalankan {name}…")
         started = perf_counter()
-        net, initial, final = discover()
-        models[name] = _model_summary(net, initial, final, perf_counter() - started)
+        try:
+            net, initial, final = discover()
+            models[name] = _model_summary(net, initial, final, perf_counter() - started)
+        except Exception as error:
+            LOGGER.exception("%s gagal", name)
+            errors[name] = str(error).strip() or type(error).__name__
+
+    if not models:
+        details = " | ".join(f"{name}: {error}" for name, error in errors.items())
+        raise RuntimeError(f"Ketiga miner gagal. {details}")
     return {
         "models": models,
+        "errors": errors,
+        "source_case_count": len(log),
+        "source_event_count": source_events,
         "case_count": len(mining_log),
         "event_count": sum(len(trace) for trace in mining_log),
-        "activity_count": len({event.get("concept:name") for trace in mining_log for event in trace}),
-        "lifecycle_filtered": bool(completed_events),
+        "activity_count": len(activities),
+        "lifecycle_filtered": complete_only,
+        "event_scope": event_scope,
         "dependency_threshold": dependency_threshold,
         "noise_threshold": noise_threshold,
     }

@@ -16,7 +16,7 @@ from unittest.mock import patch
 os.environ.setdefault("TQDM_DISABLE", "1")
 
 from PySide6.QtCore import QEventLoop, QTimer, Qt
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog
 
 from gui.main_window import MainWindow
 from gui.styles import STYLESHEET
@@ -74,7 +74,9 @@ def verify(xes: Path, output: Path | None, csv_dir: Path) -> dict:
         assert dataset.metadata["case_count"] == dataset.overview["case_count"] == 31_509
         assert dataset.metadata["event_count"] == dataset.overview["event_count"] == 1_202_267
         assert window.import_page.case_table.model().rowCount() == 31_509
-        window.navigate("overview")
+        assert window.import_page.overview_button.isEnabled()
+        window.import_page.overview_button.click()
+        assert window.import_page.activity_table.isVisible()
         screenshot("02_overview")
 
         pages = {key: window._page_widgets[key] for key in (*KEYS, "case_explorer", "export")}
@@ -131,6 +133,7 @@ def verify(xes: Path, output: Path | None, csv_dir: Path) -> dict:
             page = pages[key]
             window.navigate(key)
             if code == "117c":
+                page.result_tabs.setCurrentIndex(1)
                 page.category_combo.setCurrentIndex(1)
                 page.result_table.selectRow(0)
                 page.open_explorer_button.click()
@@ -157,13 +160,14 @@ def verify(xes: Path, output: Path | None, csv_dir: Path) -> dict:
                 "lifecycle": [explorer.event_table.item(row, 3).text() for row in sorted(highlighted)],
             }
             positions = sorted(highlighted)
-            for name, position in ((f"evidence_{code}", positions[0]),
-                                   (f"evidence_{code}_lanjutan", positions[-1])):
-                if name.endswith("_lanjutan") and len(positions) == 1:
-                    continue
-                app.processEvents()
+            assert explorer.evidence_jump.count() == len(positions), code
+            app.processEvents()
+            for index, position in enumerate(positions):
+                assert explorer.evidence_jump.itemData(index) == position, code
+                explorer.evidence_jump.setCurrentIndex(index)
+                explorer.evidence_jump.activated.emit(index)
                 item = explorer.event_table.item(position, 0)
-                explorer.event_table.scrollToItem(item, QAbstractItemView.ScrollHint.PositionAtCenter)
+                name = f"evidence_{code}" if index == 0 else f"evidence_{code}_lanjutan"
                 screenshot(name)
                 assert explorer.event_table.viewport().rect().intersects(
                     explorer.event_table.visualItemRect(item)
