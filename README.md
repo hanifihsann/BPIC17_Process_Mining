@@ -1,6 +1,6 @@
 # BPIC17 Process Mining
 
-Aplikasi desktop untuk proyek kelompok Data Mining Tahap 1. Aplikasi ini membaca riwayat proses pengajuan pinjaman dari dataset **BPI Challenge 2017 (BPIC17)** dan menjawab delapan butir latihan tentang durasi case, hasil penawaran, pengulangan pemeriksaan fraud, dan urutan event. Setiap hasil dihitung dari file XES yang dipilih. Case Explorer menampilkan trace asli beserta event yang menjadi bukti, dan hasilnya dapat diekspor ke CSV.
+Aplikasi desktop untuk proyek kelompok Data Mining yang kini mencakup **Tahap 1 dan Tahap 2**. Aplikasi membaca riwayat proses pengajuan pinjaman dari dataset **BPI Challenge 2017 (BPIC17)**, menjawab delapan butir latihan Tahap 1, dan menemukan model proses dengan Alpha Miner, Heuristic Miner, serta Inductive Miner. Setiap hasil dihitung dari file XES yang dipilih. Case Explorer menampilkan trace asli beserta event yang menjadi bukti, dan hasil latihan dapat diekspor ke CSV.
 
 Dalam aplikasi ini, **case** adalah satu pengajuan pinjaman, **event** adalah satu kejadian pada pengajuan tersebut, dan **trace** adalah seluruh event pada satu case sesuai urutan aslinya. PM4Py membaca XES dan PySide6 menyediakan antarmuka desktop.
 
@@ -70,6 +70,10 @@ Sebelum presentasi, ekstrak dataset dan siapkan folder tujuan untuk menyimpan CS
 | 8. Reset dan jalankan ulang | Kembali ke **Exercise 11.22**, klik **Reset hasil**, lalu **Jalankan ulang**. | Hasil muncul kembali dari dataset aktif yang sama dan jumlahnya tetap 902 case. |
 
 Case Explorer menampilkan nomor urut mulai dari **1**, sedangkan kolom **Posisi Evidence (0-based)** di CSV dimulai dari **0**. Jika tombol ekspor belum aktif, jalankan latihan yang sesuai dengan kategori yang dipilih. Impor file baru yang berhasil mengosongkan hasil sebelumnya.
+
+## Tahap 2: Process Discovery
+
+Pilih **Process Discovery**, impor XES, lalu klik **Jalankan 3 Miner**. Ketiga algoritma menerima event log yang sama dan hasilnya ditampilkan sebagai tiga model **Petri net** yang bisa dibandingkan. Pengaturan *dependency threshold* mengubah kekuatan relasi yang dipakai Heuristic Miner; *noise threshold* mengatur perilaku yang disaring Inductive Miner. Nilai awal masing-masing adalah `0.5` dan `0.0`. Alpha Miner menggunakan relasi directly-follows, causality, parallel, dan choice sebagaimana materi. Alpha memiliki batasan pada loop pendek, noise, serta log yang tidak lengkap; karena itu hasil ketiga miner sebaiknya dipahami bersama kualitas keterwakilan log. Lingkaran pada model adalah place, kotak adalah aktivitas, dan `τ` adalah transisi tak terlihat.
 
 Hasil lengkap 11.7 A–E, perbandingan dengan materi, dan contoh bukti ada di laporan. Mean 11.7 D dan E dikonfirmasi dengan hitung ulang langsung dari timestamp XES karena angkanya berbeda dari slide. [Laporan audit dan screenshot bukti](docs/test_report.md)
 

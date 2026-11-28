@@ -16,6 +16,14 @@ def setup_feature_pages(window: MainWindow) -> None:
     from gui.pages.exercise_117_page import Exercise117Page
     from gui.pages.export_page import ExportPage
     from gui.pages.exercise_115_118_page import Exercise115118Page
+    from gui.pages.process_discovery_page import ProcessDiscoveryPage
+
+    discovery_page = ProcessDiscoveryPage()
+    window.install_page(
+        "process_discovery",
+        discovery_page,
+        discovery_page.bind_main_window(window),
+    )
 
     # Hasta: Exercises 11.15 and 11.18
     ex115118_page = Exercise115118Page()

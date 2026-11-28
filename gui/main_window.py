@@ -33,6 +33,7 @@ from gui.workers import TaskThread
 LOGGER = logging.getLogger(__name__)
 
 FEATURES = {
+    "process_discovery": ("Process Discovery", "Tahap 2"),
     "exercise_117": ("Exercise 11.7", "Anggota 2"),
     "exercise_115_118": ("Exercise 11.15 & 11.18", "Anggota 3"),
     "exercise_1122": ("Exercise 11.22", "Anggota 4"),
@@ -95,7 +96,7 @@ def _about() -> QWidget:
     page, layout = _surface()
     title = QLabel("BPIC17 Process Mining")
     title.setObjectName("sectionTitle")
-    description = QLabel("Aplikasi desktop untuk proyek Tahap 1 mata kuliah Data Mining. "
+    description = QLabel("Aplikasi desktop untuk proyek Tahap 1 dan Tahap 2 mata kuliah Data Mining. "
                          "Aplikasi ini membaca event log pengajuan pinjaman BPI Challenge 2017.")
     description.setWordWrap(True)
     description.setObjectName("helpText")
