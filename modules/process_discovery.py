@@ -48,7 +48,56 @@ def _project_log(log: EventLog, scope: str) -> tuple[EventLog, set[str], bool]:
     return projected, activities, complete_only
 
 
-def _model_summary(net: PetriNet, initial: Marking, final: Marking, elapsed: float) -> dict[str, Any]:
+def _metric_result(value: Any = None, error: Exception | str | None = None) -> dict[str, Any]:
+    """Return a UI-safe metric result without turning failures into zero."""
+    if error is not None:
+        message = str(error).strip() or type(error).__name__
+        return {"value": None, "status": "N/A", "error": message}
+    return {"value": value, "status": "OK", "error": None}
+
+
+def _evaluate_model(
+    log: EventLog, net: PetriNet, initial: Marking, final: Marking
+) -> dict[str, Any]:
+    """Evaluate one Petri net using PM4Py's built-in correctness/quality APIs."""
+    evaluation: dict[str, Any] = {}
+
+    try:
+        sound, diagnostics = pm4py.check_soundness(net, initial, final, print_diagnostics=False)
+        evaluation["soundness"] = {
+            "status": "Sound" if sound else "Not Sound",
+            "value": bool(sound),
+            "diagnostics": str(diagnostics) if diagnostics else None,
+            "error": None,
+        }
+    except Exception as error:
+        evaluation["soundness"] = {
+            "status": "N/A", "value": None, "diagnostics": None,
+            "error": str(error).strip() or type(error).__name__,
+        }
+
+    metric_calls = {
+        "fitness": lambda: pm4py.fitness_token_based_replay(log, net, initial, final)["log_fitness"],
+        "precision": lambda: pm4py.precision_token_based_replay(log, net, initial, final),
+        "generalization": lambda: pm4py.generalization_tbr(log, net, initial, final),
+        "simplicity": lambda: pm4py.simplicity_petri_net(net, initial, final),
+    }
+    for name, calculate in metric_calls.items():
+        try:
+            evaluation[name] = _metric_result(calculate())
+        except Exception as error:
+            LOGGER.exception("Metrik %s gagal dihitung", name)
+            evaluation[name] = _metric_result(error=error)
+    return evaluation
+
+
+def _model_summary(
+    net: PetriNet,
+    initial: Marking,
+    final: Marking,
+    elapsed: float,
+    evaluation: dict[str, Any],
+) -> dict[str, Any]:
     places = sorted(net.places, key=lambda place: str(place.name))
     transitions = sorted(net.transitions, key=lambda transition: (transition.label or "", str(transition.name)))
     ids = {place: f"p{index}" for index, place in enumerate(places)}
@@ -76,6 +125,7 @@ def _model_summary(net: PetriNet, initial: Marking, final: Marking, elapsed: flo
         "silent_transitions": len(transitions) - visible,
         "arcs": len(arcs),
         "duration_seconds": elapsed,
+        "evaluation": evaluation,
     }
 
 
@@ -113,7 +163,13 @@ def discover_process_models(
         started = perf_counter()
         try:
             net, initial, final = discover()
-            models[name] = _model_summary(net, initial, final, perf_counter() - started)
+            discovery_elapsed = perf_counter() - started
+            evaluation_started = perf_counter()
+            evaluation = _evaluate_model(mining_log, net, initial, final)
+            evaluation_seconds = perf_counter() - evaluation_started
+            summary = _model_summary(net, initial, final, discovery_elapsed, evaluation)
+            summary["evaluation_duration_seconds"] = evaluation_seconds
+            models[name] = summary
         except Exception as error:
             LOGGER.exception("%s gagal", name)
             errors[name] = str(error).strip() or type(error).__name__
@@ -133,4 +189,5 @@ def discover_process_models(
         "event_scope": event_scope,
         "dependency_threshold": dependency_threshold,
         "noise_threshold": noise_threshold,
+        "pm4py_version": getattr(pm4py, "__version__", "Tidak diketahui"),
     }

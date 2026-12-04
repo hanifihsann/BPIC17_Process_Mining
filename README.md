@@ -79,7 +79,11 @@ Case Explorer menampilkan nomor urut mulai dari **1**, sedangkan kolom **Posisi 
 4. Buka **Bandingkan** untuk melihat jumlah place, transisi berlabel dan tak terlihat, arc, serta waktu tiap miner. Pilih tab miner untuk membuka Petri net. Lingkaran adalah place, kotak adalah aktivitas, dan `τ` adalah transisi tak terlihat. Label **Awal** dan **Akhir** menunjukkan marking dan jumlah token.
 5. Gunakan **Pas layar** untuk menampilkan seluruh diagram, **Fokus aktivitas** untuk melompat ke aktivitas yang dipilih, atau **Jendela besar** untuk presentasi. Seret diagram untuk bergeser dan gunakan **Ctrl + roda mouse** untuk zoom. **Simpan PNG** menyimpan seluruh diagram. **Jalankan ulang** memakai pengaturan eksekusi terakhir. Gunakan **Jalankan 3 Miner** untuk menerapkan pengaturan yang baru dipilih.
 
+6. Tabel **Bandingkan** dan setiap tab miner menampilkan pemeriksaan **Soundness** serta **Fitness, Precision, Generalization, dan Simplicity** dari fungsi evaluasi bawaan PM4Py. Nilai yang gagal dihitung ditampilkan sebagai `N/A`, bukan nol. Ringkasan juga mencatat versi PM4Py dan waktu discovery tiap miner.
+
 Alpha Miner membentuk model dari relasi langsung antaraktivitas. Heuristics Miner mempertimbangkan frekuensi dan kekuatan relasi. Inductive Miner memecah perilaku menjadi pola seperti urutan, pilihan, paralel, dan loop. [Dokumentasi API discovery PM4Py](https://processintelligence.solutions/app/pm4py/api/api/pm4py.discovery.html)
+
+Protokol baseline Sepsis dan pemetaan fungsi evaluasi tersedia di [dokumentasi Tahap 2](docs/tahap2.md).
 
 Pada BPIC17 versi 1, cakupan **Otomatis** menggunakan **475.306 dari 1.202.267 event**, **31.509 case**, dan **24 aktivitas**. Dengan ambang awal, hasilnya sebagai berikut.
 

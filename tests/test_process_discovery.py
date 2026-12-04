@@ -41,6 +41,27 @@ def fixture() -> EventLog:
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_pm4py_soundness_and_quality_metrics_are_reported(self):
+        result = discover_process_models(fixture())
+        required = {"soundness", "fitness", "precision", "generalization", "simplicity"}
+        for model in result["models"].values():
+            evaluation = model["evaluation"]
+            self.assertEqual(set(evaluation), required)
+            self.assertIn(evaluation["soundness"]["status"], {"Sound", "Not Sound", "N/A"})
+            for name in required - {"soundness"}:
+                self.assertIn(evaluation[name]["status"], {"OK", "N/A"})
+                if evaluation[name]["status"] == "OK":
+                    self.assertIsInstance(evaluation[name]["value"], float)
+
+    def test_metric_failure_is_explicitly_na(self):
+        with patch("pm4py.precision_token_based_replay", side_effect=RuntimeError("precision unavailable")):
+            result = discover_process_models(fixture())
+        for model in result["models"].values():
+            metric = model["evaluation"]["precision"]
+            self.assertEqual(metric["status"], "N/A")
+            self.assertIsNone(metric["value"])
+            self.assertIn("precision unavailable", metric["error"])
+
     def test_complete_filter_keeps_order_boundaries_and_original_log(self):
         log = fixture()
         original = [[dict(event) for event in trace] for trace in log]
