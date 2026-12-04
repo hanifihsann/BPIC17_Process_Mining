@@ -41,17 +41,3 @@ Jalankan tes terarah dengan:
 $env:QT_QPA_PLATFORM="offscreen"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_exercise_115_118.py" -v
 ```
-
-## Naskah demo video (±1 menit 45 detik)
-
-**0:00–0:20 — Aturan**  
-“Pada Exercise 11.15 dan 11.18, aktivitas yang diperiksa adalah `W_Assess Potential Fraud`. Saya hanya menghitung event dengan lifecycle `complete`; event schedule atau start tidak masuk hitungan.”
-
-**0:20–0:50 — Exercise 11.15**  
-“Saya jalankan analisis dari dataset aktif. Hasil menampilkan jumlah case yang memiliki minimal dua penyelesaian, Case ID, jumlah pengulangan, dan posisi serta detail event buktinya.”
-
-**0:50–1:20 — Exercise 11.18**  
-“Exercise 11.18 menambahkan syarat bahwa dua atau lebih penyelesaian dilakukan oleh resource yang sama. Karena itu case dengan dua complete dari resource berbeda dapat lolos 11.15 tetapi tidak 11.18. Resource kosong juga tidak dianggap sebagai resource bersama.”
-
-**1:20–1:45 — Bukti case**  
-“Saya buka satu baris bukti di Case Explorer. Trace lengkap ditampilkan, dan event complete yang dipakai untuk hasil ditandai. Jumlah case dihitung unik, termasuk ketika beberapa resource dalam case yang sama memenuhi aturan 11.18.”

@@ -46,4 +46,4 @@ Audit dimulai dari `main` di `b1df4ec`. Dokumen acuan yang tersedia adalah [konv
 | 3 · Kualitas | Soundness dan empat metrik memakai PM4Py pada model yang sama. Timeout Inductive penuh dicatat sebagai N/A. |
 | 4 · UI/UX | Dashboard, navigasi, workspace model, dan halaman evaluasi ditata ulang. |
 | 5 · QA | Suite, regresi BPIC17, dan eksperimen GUI Sepsis dijalankan. |
-| 6 · Dokumentasi | README, catatan revisi, hasil eksperimen, dan urutan video tersedia. |
+| 6 · Dokumentasi | README, catatan revisi, hasil eksperimen, dan [daftar luaran teknis](luaran_teknis_tahap2.md) tersedia. |

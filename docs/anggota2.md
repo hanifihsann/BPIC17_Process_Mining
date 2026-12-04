@@ -13,7 +13,7 @@
 | `docs/examples/contoh_ringkasan_117.csv` | Contoh file CSV hasil ekspor ringkasan jawaban metrik | CSV UTF-8 BOM dengan kolom pertanyaan, aturan, denominator, dsb. |
 | `docs/examples/contoh_cases_117.csv` | Contoh file CSV hasil ekspor detail case terpilih dan evidence | CSV detail case ID, durasi hari, timestamp, dan posisi event bukti |
 | `docs/test_matrix.md` | Matriks pengujian gabungan (diperbarui) | Mencatat status `PASS` untuk TM-03, TM-04, dan TM-04B |
-| `docs/anggota2.md` | Dokumentasi teknis, kontrak API, definisi operasional, dan panduan demo | Dokumen ini |
+| `docs/anggota2.md` | Dokumentasi teknis, kontrak API, dan definisi operasional | Dokumen ini |
 
 ---
 

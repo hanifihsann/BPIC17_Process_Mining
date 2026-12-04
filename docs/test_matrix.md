@@ -3,7 +3,7 @@
 Dokumen ini mencatat skenario pengujian fungsional, pengujian kasus batas, pengujian integrasi lintas halaman, serta status verifikasi aktual untuk seluruh modul Proyek Tahap 1.  
 Status hanya ditulis `PASS` atau `FAIL` berdasarkan eksekusi pengujian yang benar-benar dijalankan. Fitur milik anggota lain yang belum tersedia atau belum dijalankan pada branch `main` ditandai `NOT TESTED`.
 
-Audit final 22 November 2026 mencatat **76 tes lulus**, seluruh delapan hasil cocok pada XES asli, dan CSV ringkasan serta evidence berhasil diverifikasi. Lihat [laporan akhir](test_report.md) untuk hasil, screenshot, dan alur demo. Matriks di bawah mencatat verifikasi saat penggabungan modul.
+Audit final 22 November 2026 mencatat **76 tes lulus**, seluruh delapan hasil cocok pada XES asli, dan CSV ringkasan serta evidence berhasil diverifikasi. Lihat [laporan akhir](test_report.md) untuk hasil, screenshot, dan langkah uji manual. Matriks di bawah mencatat verifikasi saat penggabungan modul.
 
 ---
 
