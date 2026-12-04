@@ -50,6 +50,7 @@ QFrame#discoverySettings {
 }
 QWidget#processDiscovery QLabel#discoveryField { color: #49616e; font-weight: 600; }
 QWidget#processDiscovery QLabel#discoveryMetrics { color: #193442; font-weight: 600; }
+QWidget#processDiscovery QLabel#discoveryQuality { color: #1c617e; font-weight: 600; }
 QWidget#processDiscovery QLabel#discoveryError { color: #a3262c; }
 QWidget#discoverySummary { background: #ffffff; }
 QWidget#processDiscovery QTabBar::tab {

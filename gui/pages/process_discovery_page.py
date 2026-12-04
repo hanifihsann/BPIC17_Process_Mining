@@ -49,6 +49,14 @@ def _label(text: str = "", role: str = "") -> QLabel:
     return label
 
 
+def _metric_text(metric: dict[str, Any] | None) -> str:
+    """Format a metric result while preserving N/A failures."""
+    if not metric or metric.get("status") == "N/A" or "value" not in metric:
+        return "N/A"
+    value = metric["value"]
+    return str(value) if isinstance(value, str) else f"{float(value):.4f}"
+
+
 class ModelPanel(QWidget):
     """One model with canvas controls and accessible textual counts."""
 
@@ -66,6 +74,19 @@ class ModelPanel(QWidget):
             "discoveryMetrics",
         )
         metrics.setToolTip(MINER_GUIDES[name])
+        evaluation = model.get("evaluation", {})
+        quality = "  ·  ".join(
+            f"{label}: {_metric_text(evaluation.get(key))}"
+            for key, label in (
+                ("soundness", "Soundness"),
+                ("fitness", "Fitness"),
+                ("precision", "Precision"),
+                ("generalization", "Generalization"),
+                ("simplicity", "Simplicity"),
+            )
+        )
+        quality_label = _label(quality, "discoveryQuality")
+        quality_label.setToolTip("Semua nilai dihitung melalui fungsi evaluasi bawaan PM4Py.")
         self.view = PetriNetView(model)
         activity = QComboBox()
         activity.setAccessibleName("Fokus ke aktivitas di diagram")
@@ -82,6 +103,7 @@ class ModelPanel(QWidget):
         heading.addWidget(metrics, 1)
         heading.addWidget(activity)
         layout.addLayout(heading)
+        layout.addWidget(quality_label)
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(5)
@@ -411,7 +433,7 @@ class ProcessDiscoveryPage(QWidget):
         layout.setSpacing(7)
         layout.addWidget(_label(
             f"Pengaturan hasil ini · dependency {result['dependency_threshold']:.2f} · "
-            f"noise {result['noise_threshold']:.2f}",
+            f"noise {result['noise_threshold']:.2f} · PM4Py {result.get('pm4py_version', 'N/A')}",
             "discoveryMetrics",
         ))
         table = DataTable(("Miner", "Place", "Berlabel", "τ", "Arc", "Waktu"))
@@ -433,6 +455,38 @@ class ProcessDiscoveryPage(QWidget):
                              model["arcs"], f"{model['duration_seconds']:.2f} dtk"))
         table.set_rows(rows)
         layout.addWidget(table)
+        quality_table = DataTable(("Miner", "Soundness", "Fitness", "Precision", "Generalization", "Simplicity"))
+        quality_table.setAccessibleName("Perbandingan correctness dan empat metrik kualitas model")
+        quality_header = quality_table.horizontalHeader()
+        quality_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        quality_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        quality_rows = []
+        for name in MINERS:
+            model = result["models"].get(name)
+            evaluation = model.get("evaluation", {}) if model else {}
+            soundness = evaluation.get("soundness", {})
+            quality_rows.append((
+                name,
+                soundness.get("status", "N/A"),
+                _metric_text(evaluation.get("fitness")),
+                _metric_text(evaluation.get("precision")),
+                _metric_text(evaluation.get("generalization")),
+                _metric_text(evaluation.get("simplicity")),
+            ))
+        quality_table.set_rows(quality_rows)
+        quality_table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        quality_table.setFixedHeight(
+            quality_header.sizeHint().height()
+            + quality_table.verticalHeader().defaultSectionSize() * len(quality_rows)
+            + 4
+        )
+        layout.addWidget(quality_table)
+        layout.addWidget(_label(
+            "Soundness menunjukkan correctness model berdasarkan pemeriksaan PM4Py. "
+            "Fitness, precision, generalization, dan simplicity juga berasal dari PM4Py; "
+            "N/A berarti metrik gagal dihitung dan bukan nilai nol.",
+            "helpText",
+        ))
         if result["errors"]:
             details = "\n".join(f"{name} — {message}" for name, message in result["errors"].items())
             layout.addWidget(_label(details, "discoveryError"))
