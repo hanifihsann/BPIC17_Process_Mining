@@ -18,3 +18,7 @@ Ekspor daftar case menghasilkan **25.384** baris gabungan 11.7 C/D/E, **13** bar
 ```powershell
 .\.venv\Scripts\python.exe -m tests.verify_bpic17 ".\cases\BPI Challenge 2017.xes"
 ```
+
+## Pelengkapan catatan masukan kelas
+
+Anggota 1 mencocokkan catatan diskusi kelompok dengan revisi sebelum pemeriksaan akhir. Untuk setiap masukan, catat saran yang diterima, perubahan terkait beserta file atau commit-nya, dan langkah serta hasil uji ulang. [Pembagian tugas Tahap 2](pembagian_tahap2.md)

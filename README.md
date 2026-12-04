@@ -5,7 +5,7 @@ Aplikasi desktop **process mining** berbasis Python, PySide6, dan PM4Py. Dengan 
 - **Tahap 1 · BPI Challenge 2017** menganalisis proses pengajuan pinjaman melalui latihan 11.7 A–E, 11.15, 11.18, dan 11.22. Hasil latihan bisa ditelusuri hingga event bukti dan diekspor ke CSV.
 - **Tahap 2 · Sepsis Cases Event Log** mereproduksi Exercise 11.10. Alpha Miner dan Inductive Miner menghasilkan Petri net, lalu PM4Py memeriksa soundness dan menghitung empat metrik kualitas.
 
-[Mulai di Windows](#mulai-di-windows) · [Panduan menu](#panduan-menu) · [Demo BPIC17](#demo-tahap-1--bpic17) · [Demo Sepsis](#demo-tahap-2--sepsis) · [Pengujian](#pengujian)
+[Mulai di Windows](#mulai-di-windows) · [Panduan menu](#panduan-menu) · [Analisis BPIC17](#analisis-tahap-1--bpic17) · [Analisis Sepsis](#analisis-tahap-2--sepsis) · [Pembagian Tahap 2](#pembagian-tugas-tahap-2) · [Dokumentasi](#dokumentasi)
 
 [![Dashboard Studio dengan jumlah case, event, distribusi aktivitas, dan durasi Sepsis](docs/screenshots/sepsis_dashboard.png)](docs/screenshots/sepsis_dashboard.png)
 
@@ -26,7 +26,7 @@ py -3.13 -m venv .venv
 
 Simpan dataset di folder `cases` atau lokasi lain yang mudah dicari. Folder `cases` diisi secara lokal setelah clone. Gunakan tautan DOI pada halaman sumber untuk membuka arsip dataset. Aplikasi menerima **`.xes` dan `.xes.gz`** langsung melalui pemilih berkas atau drag-and-drop.
 
-| File untuk demo | Penggunaan | Sumber |
+| File | Penggunaan | Sumber |
 |---|---|---|
 | `BPI Challenge 2017.xes` | Latihan BPIC17 Tahap 1 | [BPI Challenge 2017 · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/bpi-challenge-2017) |
 | `Sepsis Cases - Event Log.xes` | Discovery dan evaluasi Exercise 11.10 | [Sepsis Cases · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/sepsis-cases-event-log) |
@@ -55,7 +55,7 @@ Satu *case* mewakili satu instans proses, seperti satu pengajuan pinjaman atau s
 
 Gunakan `Ctrl+O` untuk memilih XES, `Ctrl+1` hingga `Ctrl+5` untuk berpindah workspace, atau `Ctrl+Shift+B` untuk mengganti mode sidebar saat ruang mencukupi.
 
-## Demo Tahap 1 · BPIC17
+## Analisis Tahap 1 · BPIC17
 
 1. Impor `BPI Challenge 2017.xes`. Dataset yang diuji berisi **31.509 case** dan **1.202.267 event**. Di **Overview → Durasi per case**, pengguna dapat mencari Case ID dan memeriksa durasinya.
 2. Buka **Latihan BPIC17**, pilih panel, lalu jalankan analisis.
@@ -72,7 +72,7 @@ Gunakan `Ctrl+O` untuk memilih XES, `Ctrl+1` hingga `Ctrl+5` untuk berpindah wor
 
 [![Case Explorer BPIC17 menampilkan event O_Accepted di posisi 43 beserta detail bukti](docs/screenshots/studio_bpic17_case.png)](docs/screenshots/studio_bpic17_case.png)
 
-## Demo Tahap 2 · Sepsis
+## Analisis Tahap 2 · Sepsis
 
 ### Impor dan siapkan konfigurasi
 
@@ -85,7 +85,7 @@ Tetapkan **Cakupan event → Semua event** dan **Batas case → Log lengkap**. P
 ### Jalankan discovery dan evaluasi
 
 1. Pilih **Alpha Miner** dengan parameter default, lalu klik **Jalankan discovery**.
-2. Tunjukkan Petri net dan buka **Inspector** untuk melihat jumlah case/event, parameter, versi PM4Py, dan waktu discovery. Lingkaran adalah *place*, kotak adalah transisi, panah adalah *arc*, dan **Awal/Akhir** menunjukkan marking. Simbol `τ` menandai transisi tak terlihat.
+2. Periksa Petri net dan buka **Inspector** untuk melihat jumlah case/event, parameter, versi PM4Py, dan waktu discovery. Lingkaran adalah *place*, kotak adalah transisi, panah adalah *arc*, dan **Awal/Akhir** menunjukkan marking. Simbol `τ` menandai transisi tak terlihat.
 3. Gunakan **Pas layar** untuk melihat seluruh model, atau perbesar untuk membaca label aktivitas. Tombol **Ekspor** menyimpan diagram dalam PNG atau SVG.
 4. Klik **Evaluasi model**. Halaman **Model Quality** menampilkan soundness, fitness, precision, generalization, dan simplicity. Klik **Ekspor CSV** jika ingin menyimpan hasil dan konfigurasi yang dipakai.
 5. Kembali ke **Process Discovery**, pilih **Inductive Miner**, dan pastikan **Noise threshold = 0,00**. Ulangi discovery dan evaluasi. Simpan hasil Alpha sebelum mengganti miner karena aplikasi menampilkan satu model aktif setiap saat.
@@ -107,7 +107,19 @@ Pada Inductive, `N/A` berarti PM4Py belum menghasilkan putusan soundness dalam b
 
 [![Model Quality Inductive pada log penuh menampilkan alasan soundness N/A dan empat skor PM4Py](docs/screenshots/sepsis_quality_inductive.png)](docs/screenshots/sepsis_quality_inductive.png)
 
-[Petri net Inductive](docs/screenshots/sepsis_inductive.png) · [Evaluasi Alpha](docs/screenshots/sepsis_quality.png) · [Panduan rekaman video Tahap 2](docs/demo_tahap2.md)
+[Petri net Inductive](docs/screenshots/sepsis_inductive.png) · [Evaluasi Alpha](docs/screenshots/sepsis_quality.png)
+
+## Pembagian tugas Tahap 2
+
+| Anggota | Tanggung jawab | Luaran |
+|---|---|---|
+| 1 | Revisi Tahap 1 dan regresi BPIC17 | Catatan perubahan, hasil 11.22, dan bukti urutan event di Case Explorer |
+| 2 | Impor Sepsis dan konfigurasi eksperimen | Ringkasan log, atribut XES, dan konfigurasi yang sama untuk kedua miner |
+| 3 | Alpha Miner dan evaluasi Alpha | Petri net, marking awal/akhir, status soundness, dan empat metrik Alpha |
+| 4 | Inductive Miner dan evaluasi Inductive | Petri net, marking awal/akhir, status soundness, dan empat metrik Inductive |
+| 5 | Interpretasi hasil kedua model dan verifikasi luaran teknis | Penjelasan soundness dan empat metrik per model, serta pengecekan konfigurasi dan CSV |
+
+[Rincian pembagian dan luaran setiap anggota](docs/pembagian_tahap2.md)
 
 ## Pengujian
 
@@ -142,12 +154,21 @@ Versi yang diuji adalah **Python 3.13**, **PySide6 6.11.3**, **PM4Py 2.7.23.13**
 | `gui/` | Halaman, navigasi, state dataset aktif, viewer, dan worker |
 | `modules/` | Impor dan validasi XES, analisis BPIC17, discovery, evaluasi, dan ekspor |
 | `tests/` | Pengujian otomatis dan skenario GUI untuk dataset asli |
-| `docs/` | Instruksi, catatan revisi, panduan video, laporan eksperimen, dan screenshot |
+| `docs/` | Instruksi, catatan revisi, laporan eksperimen, audit, dan screenshot |
 | `requirements.txt` | Daftar dependency yang dipakai untuk instalasi |
 
-[Instruksi Tahap 2](docs/Instruksi_Proyek_Tahap_2_Sepsis_PM4Py.md) · [Revisi Tahap 1](docs/revisi_tahap1.md) · [Laporan Tahap 1](docs/test_report.md)
+## Dokumentasi
 
-### Kontribusi pengembangan Tahap 1
+| Dokumen | Isi |
+|---|---|
+| [Instruksi resmi Tahap 2](docs/Instruksi_Proyek_Tahap_2_Sepsis_PM4Py.md) | Ketentuan Exercise 11.10, fitur wajib, dan rubrik |
+| [Revisi Tahap 1](docs/revisi_tahap1.md) | Perubahan antarmuka dan kompatibilitas impor beserta bukti regresi BPIC17 |
+| [Eksperimen Tahap 2](docs/tahap2.md) | Protokol, konfigurasi, hasil log penuh dan subset, serta cara reproduksi |
+| [Luaran teknis Tahap 2](docs/luaran_teknis_tahap2.md) | Daftar berkas dan langkah memeriksa konfigurasi, model, dan CSV |
+| [Audit Tahap 2](docs/audit_tahap2.md) dan [audit UI Studio](docs/studio_ui.md) | Implementasi F08–F12, alur GUI, dan hasil verifikasi |
+| [Laporan Tahap 1](docs/test_report.md) | Hasil pengujian analisis BPIC17 dan ekspor |
+
+## Kontribusi pengembangan Tahap 1
 
 | Anggota | Tanggung jawab |
 |---|---|

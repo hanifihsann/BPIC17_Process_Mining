@@ -48,7 +48,7 @@ Perbaikan final mencakup pemakaian worker bersama untuk 11.7 dan ekspor, peminda
 
 [Import](screenshots/01_import.png) · [Overview](screenshots/02_overview.png) · [11.7 A–E](screenshots/03_exercise_117.png) · [11.15](screenshots/04_exercise_115.png) · [11.18](screenshots/05_exercise_118.png) · [11.22](screenshots/06_exercise_1122.png) · [Case Explorer](screenshots/07_case_explorer.png) · [Export Results](screenshots/08_export.png) · [About](screenshots/09_about.png)
 
-## Alur demo langsung
+## Langkah verifikasi manual
 
 1. Jalankan `main.py`, pilih BPIC17 di **Import Dataset**, dan buka **Overview** untuk menunjukkan validasi serta jumlah case/event.
 2. Jalankan 11.7 dan jelaskan perbedaan *contains* pada C/D dengan *endpoint* pada E. Jalankan 11.15/11.18 dan 11.22.

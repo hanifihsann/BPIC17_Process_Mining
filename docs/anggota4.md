@@ -12,8 +12,7 @@
 | `tests/test_exercise_1122.py` | Unit test Exercise 11.22 untuk `EventLog` & `DataFrame` | `Exercise1122Tests` |
 | `tests/test_case_explorer.py` | Unit test Case Explorer, smoke test standalone, & uji integrasi `MainWindow` end-to-end | `CaseExplorerTests`, `GuiWidgetsOffscreenSmokeTests`, `MainWindowAnggota4IntegrationTests` |
 | `docs/test_matrix.md` | Matriks uji gabungan lintas fitur (11.7, 11.15, 11.18, 11.22, integrasi) | Tabel skenario, expected/actual, status |
-| `docs/anggota4.md` | Dokumentasi teknis, kontrak API, panduan integrasi & demo | Dokumen ini |
-| `docs/script_demo_anggota4.md` | Naskah narasi dan langkah operasional perekaman video demo (1,5–2 menit) | Panduan demo |
+| `docs/anggota4.md` | Dokumentasi teknis, kontrak API, dan panduan integrasi | Dokumen ini |
 
 ---
 
