@@ -611,6 +611,8 @@ class Exercise117Page(QWidget):
         has_dataset = self._active_log is not None
         running = self._state == "loading"
         ready = has_dataset and not running and self._operations_available
+        if ready and self._host_window is not None:
+            ready = not self._host_window.preset_issue("exercise_117")
 
         self.run_button.setEnabled(ready)
         self.reset_button.setEnabled(ready and self._last_result is not None)

@@ -1,124 +1,184 @@
-"""Visual styles for the shared Qt shell and controls."""
+"""Studio theme tokens shared by Qt stylesheets and painted widgets."""
 
-STYLESHEET = """
-QMainWindow, QWidget#workspace { background: #edf2f3; color: #152d3a; }
-QFrame#sidebar { background: #152d35; }
-QLabel#brand { color: #ffffff; font-size: 23px; font-weight: 700; }
-QLabel#brandSubtitle { color: #b7cbd5; font-size: 13px; }
-QListWidget#navigation {
-    background: transparent; border: none; color: #dce9ef; font-size: 14px;
-    outline: none;
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from string import Template
+
+from PySide6.QtGui import QColor, QPalette
+
+
+@dataclass(frozen=True, slots=True)
+class Theme:
+    canvas: str
+    surface: str
+    inset: str
+    alternate: str
+    ink: str
+    muted: str
+    border: str
+    accent: str
+    on_accent: str
+    accent_hover: str
+    selection: str
+    focus: str
+    chart: str
+    good: str
+    warning: str
+    bad: str
+    caution: str
+
+    def palette(self) -> QPalette:
+        palette = QPalette()
+        for role, value in {
+            QPalette.ColorRole.Window: self.canvas, QPalette.ColorRole.WindowText: self.ink,
+            QPalette.ColorRole.Base: self.surface, QPalette.ColorRole.AlternateBase: self.alternate,
+            QPalette.ColorRole.Text: self.ink, QPalette.ColorRole.Button: self.surface,
+            QPalette.ColorRole.ButtonText: self.ink, QPalette.ColorRole.PlaceholderText: self.muted,
+            QPalette.ColorRole.Highlight: self.selection, QPalette.ColorRole.HighlightedText: self.ink,
+            QPalette.ColorRole.ToolTipBase: self.surface, QPalette.ColorRole.ToolTipText: self.ink,
+            QPalette.ColorRole.Link: self.accent,
+        }.items():
+            palette.setColor(role, QColor(value))
+        return palette
+
+
+LIGHT = Theme("#f3f5fa", "#ffffff", "#e9edf6", "#f8f9fc", "#151e35", "#47556f", "#cbd4e4",
+              "#493cc5", "#ffffff", "#382ca5", "#e5e3ff", "#6453e5", "#6151d5",
+              "#17654b", "#814e0b", "#a82a3f", "#fff1d7")
+DARK = Theme("#111a2a", "#19253a", "#233148", "#1d2a40", "#f1f4ff", "#b3c0d8", "#40506a",
+             "#a99cff", "#171332", "#c0b7ff", "#383369", "#b7abff", "#a599ff",
+             "#84e6be", "#ffcf84", "#ffabb0", "#412e24")
+
+RAIL = "#10182a"
+RAIL_TEXT = "#c8d1e7"
+RAIL_ACTIVE = "#29244d"
+RAIL_HOVER = "#202d46"
+RAIL_ACCENT = "#b9aaff"
+RAIL_LINE = "#33415d"
+BRAND_BG = "#171e3d"
+BRAND_TEXT = "#f8f8ff"
+BRAND_MUTED = "#c1cbed"
+SPACING = (4, 8, 12, 16, 24, 32)
+RADIUS = 8
+DISPLAY_SIZE = 32
+PAGE_SIZE = 26
+_ICONS = Path(__file__).with_name("assets")
+
+_QSS = Template("""
+QMainWindow, QWidget#workspace, QWidget#modelQuality, QWidget#dashboardPage,
+QWidget#importOverviewPage, QScrollArea#importScroll, QScrollArea#modelQualityScroll,
+QScrollArea#dashboardScroll { background: $canvas; color: $ink; }
+QWidget#studioTop, QFrame#surface, QFrame#analysisSection, QFrame#analysisLead,
+QFrame#discoverySettings, QFrame#inspectorPanel {
+    background: $surface; border: 1px solid $border; border-radius: $radius;
 }
-QListWidget#navigation::item { padding: 7px 10px; margin-bottom: 2px; border-radius: 5px; }
-QListWidget#navigation::item:hover { background: #213e4c; }
-QListWidget#navigation::item:selected {
-    background: #dbeeed; color: #153d44;
+QWidget#studioTop { border: 0; border-bottom: 1px solid $border; border-radius: 0; }
+QWidget#studioRail { background: $rail; }
+QLabel#studioBrand { color: $ink; font-size: 16px; font-weight: 700; }
+QLabel#datasetCaption, QLabel#datasetName { color: $ink; font-weight: 600; }
+QLabel#datasetCounts { color: $muted; font-size: 12px; }
+QLabel#datasetState { color: $muted; font-size: 11px; font-weight: 600; }
+QLabel#datasetState[ready="true"] { color: $good; }
+QLabel#pageTitle { color: $ink; font-size: $page_size; font-weight: 700; }
+QLabel#sectionTitle, QLabel#analysisHeading { color: $ink; font-size: 16px; font-weight: 700; }
+QLabel#helpText, QLabel#metricCaption, QLabel#discoveryField { color: $muted; }
+QLabel#discoveryMetrics { color: $ink; font-weight: 600; }
+QLabel#zoomReadout { color: $ink; }
+QLabel#analysisValue { color: $ink; font-size: 22px; font-weight: 700; }
+QLabel#discoveryError { color: $bad; }
+QLabel#soundnessValue { color: $warning; font-size: 23px; font-weight: 700; }
+QLabel#soundnessValue[status="Sound"] { color: $good; }
+QLabel#soundnessValue[status="Not Sound"] { color: $bad; }
+QLabel#presetNotice {
+    background: $caution; color: $warning; border: 1px solid $border;
+    border-radius: $radius; padding: 6px 10px;
 }
-QListWidget#navigation::item:focus { border: 1px solid #77b9ba; }
-QLabel#pageTitle { color: #152d3a; font-size: 24px; font-weight: 700; }
-QFrame#datasetBar, QFrame#surface, QScrollArea#importScroll {
-    background: white; border: 1px solid #dfe7ec; border-radius: 6px;
+QFrame#datasetBar { background: $inset; border-radius: 6px; }
+QFrame#analysisLead { border-top: 2px solid $focus; }
+QFrame#dropTarget { background: $surface; border: 1px dashed $focus; border-radius: $radius; }
+QFrame#metricStrip { background: $inset; border-radius: 6px; }
+QFrame#metricDivider { background: $border; border: 0; }
+QFrame#studioHero { background: $brand_bg; border: 1px solid $brand_bg; border-radius: 10px; }
+QLabel#heroTitle { color: $brand_text; font-size: $display_size; font-weight: 700; }
+QLabel#heroText { color: $brand_muted; font-size: 13px; }
+QLabel#heroValue { color: $brand_text; font-size: 26px; font-weight: 700; }
+QLabel#eventLabel { color: $ink; background: $selection; padding: 4px 8px; border-radius: 4px; font-weight: 600; }
+QScrollArea#importScroll, QScrollArea#modelQualityScroll, QScrollArea#dashboardScroll { border: none; }
+QScrollArea#modelInspectorScroll { border: none; background: $canvas; }
+QPushButton, QToolButton {
+    background: $surface; color: $ink; border: 1px solid $border;
+    border-radius: 5px; padding: 5px 9px;
 }
-QLabel#datasetCaption { color: #49616e; font-weight: 600; }
-QLabel#datasetName { color: #152d3a; }
-QLabel#sectionTitle { color: #152d3a; font-size: 17px; font-weight: 600; }
-QLabel#helpText { color: #49616e; }
-QScrollArea#importScroll { background: #edf2f3; border: none; }
-QWidget#importOverviewPage { background: #edf2f3; }
-QPushButton#primaryAction {
-    background: #1c617e; color: white; border: 1px solid #1c617e;
-    border-radius: 4px; padding: 6px 12px;
+QPushButton:hover, QToolButton:hover { background: $inset; }
+QPushButton:focus, QToolButton:focus { border: 1px solid $focus; }
+QPushButton:checked, QToolButton:checked { background: $selection; border-color: $focus; }
+QPushButton:disabled, QToolButton:disabled { background: $inset; color: $muted; border-color: $border; }
+QPushButton#primaryAction { background: $accent; color: $on_accent; border-color: $accent; font-weight: 600; }
+QPushButton#primaryAction:hover { background: $accent_hover; }
+QPushButton#primaryAction:focus { border-color: $focus; }
+QPushButton#primaryAction:disabled { background: $inset; color: $muted; border-color: $border; }
+QToolButton#studioTool { padding: 5px 7px; }
+QLabel#railHeading { color: $rail_text; font-size: 12px; font-weight: 600; padding-left: 4px; }
+QFrame#railDivider { border: 0; background: $rail_line; }
+QToolButton#railToggle {
+    background: transparent; color: $rail_text; border: 1px solid transparent; padding: 0;
 }
-QPushButton#primaryAction:hover {
-    background: #174f67;
+QToolButton#railToggle:hover { background: $rail_hover; }
+QToolButton#railToggle:focus { border-color: $rail_accent; }
+QToolButton#railToggle:disabled { background: transparent; border-color: transparent; }
+QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit, QTextEdit {
+    background: $surface; color: $ink; border: 1px solid $border;
+    border-radius: 5px; padding: 5px 8px; selection-background-color: $selection; selection-color: $ink;
 }
-QPushButton#primaryAction:focus {
-    border: 1px solid #87cbe4;
+QComboBox, QAbstractSpinBox { padding-right: 22px; }
+QComboBox::drop-down, QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+    subcontrol-origin: padding; width: 20px; border: none; background: transparent;
 }
-QPushButton#primaryAction:disabled {
-    background: #e1e9ed; color: #526771; border-color: #e1e9ed;
+QComboBox::drop-down { subcontrol-position: center right; }
+QAbstractSpinBox::up-button { subcontrol-position: top right; }
+QAbstractSpinBox::down-button { subcontrol-position: bottom right; }
+QComboBox::down-arrow, QAbstractSpinBox::down-arrow { image: url("$down"); width: 12px; height: 12px; }
+QAbstractSpinBox::up-arrow { image: url("$up"); width: 12px; height: 12px; }
+QComboBox QAbstractItemView { background: $surface; color: $ink; selection-background-color: $selection; selection-color: $ink; }
+QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
+QLineEdit:disabled { background: $inset; color: $muted; }
+QTableView, QTreeWidget {
+    color: $ink; background: $surface; alternate-background-color: $alternate;
+    border: 1px solid $border; gridline-color: $inset;
+    selection-background-color: $selection; selection-color: $ink;
 }
-QStatusBar { background: white; border-top: 1px solid #dfe7ec; }
-QLabel#feedback { color: #49616e; }
-QLabel#feedback[tone="busy"] { color: #1c617e; }
-QLabel#feedback[tone="success"] { color: #236043; }
-QLabel#feedback[tone="error"] { color: #a3262c; }
-QProgressBar { border: 1px solid #bdcfd8; border-radius: 4px; }
-QProgressBar::chunk { background: #1c617e; }
-QFrame#discoverySettings {
-    background: #ffffff; border: 1px solid #dfe7ec; border-radius: 6px;
+QHeaderView::section {
+    color: $muted; background: $inset; border: 0; border-bottom: 1px solid $border;
+    padding: 4px 8px; font-weight: 600;
 }
-QWidget#processDiscovery QLabel#discoveryField { color: #49616e; font-weight: 600; }
-QWidget#processDiscovery QLabel#discoveryMetrics { color: #193442; font-weight: 600; }
-QWidget#processDiscovery QLabel#discoveryQuality { color: #1c617e; font-weight: 600; }
-QWidget#processDiscovery QLabel#discoveryError { color: #a3262c; }
-QWidget#discoverySummary { background: #ffffff; }
-QWidget#processDiscovery QTabBar::tab {
-    background: #f3f6f8; color: #49616e; padding: 6px 13px;
-    border-bottom: 2px solid #dfe7ec;
-}
-QWidget#processDiscovery QTabBar::tab:selected {
-    background: #ffffff; color: #152d3a; border-bottom-color: #1c617e;
-}
-QWidget#processDiscovery QTabBar::tab:focus { color: #1c617e; }
-QPushButton#discoveryButton {
-    background: #ffffff; color: #193442; border: 1px solid #bdcfd8;
-    border-radius: 4px; padding: 4px 8px;
-}
-QPushButton#discoveryButton:hover { background: #edf5f8; }
-QPushButton#discoveryButton:focus { border-color: #1c617e; }
-QFrame#analysisSection, QFrame#analysisLead {
-    background: #ffffff; border: 1px solid #d7e3e5; border-radius: 8px;
-}
-QFrame#analysisLead { background: #f8fbfa; border-top: 2px solid #66a9a4; }
-QFrame#metricStrip { background: #eaf4f3; border-radius: 5px; }
-QFrame#metricDivider { background: #d1e5e4; border: 0; }
-QLabel#analysisHeading { color: #173941; font-size: 15px; font-weight: 700; }
-QLabel#analysisValue { color: #153d44; font-size: 21px; font-weight: 700; }
-QLabel#metricCaption { color: #3f6167; font-size: 12px; font-weight: 600; }
-QLabel#eventLabel {
-    color: #174b4d; background: #eaf4f3; padding: 5px 9px;
-    border: 1px solid #cfe2e1; border-radius: 5px; font-weight: 600;
-}
-QWidget[analysisWorkspace="true"] QPushButton {
-    color: #17434b; background: #ffffff; border: 1px solid #b9ccd2;
-    border-radius: 4px; padding: 5px 9px;
-}
-QWidget[analysisWorkspace="true"] QPushButton:hover { background: #eaf4f3; }
-QWidget[analysisWorkspace="true"] QPushButton:focus { border-color: #177675; }
-QWidget[analysisWorkspace="true"] QPushButton:disabled { background: #eef3f4; color: #536c75; border-color: #dbe5e8; }
-QWidget[analysisWorkspace="true"] QPushButton#primaryAction {
-    background: #165e62; color: #ffffff; border-color: #165e62;
-}
-QWidget[analysisWorkspace="true"] QPushButton#primaryAction:hover { background: #104c50; }
-QWidget[analysisWorkspace="true"] QPushButton#primaryAction:focus { border-color: #79c4bf; }
-QWidget[analysisWorkspace="true"] QPushButton#primaryAction:disabled {
-    background: #e2eeed; color: #536c75; border-color: #d3e1e1;
-}
-QWidget[analysisWorkspace="true"] QLineEdit {
-    color: #152d3a; background: #ffffff; border: 1px solid #b9ccd2;
-    border-radius: 4px; padding: 4px 7px;
-}
-QWidget[analysisWorkspace="true"] QLineEdit:focus { border-color: #177675; }
-QWidget[analysisWorkspace="true"] QTableView {
-    color: #152d3a; background: #ffffff; alternate-background-color: #f5f8f8;
-    border: 1px solid #d8e4e6; gridline-color: #ebf0f1;
-    selection-background-color: #d6ece9; selection-color: #13383d;
-}
-QWidget[analysisWorkspace="true"] QHeaderView::section {
-    color: #244c55; background: #eaf2f3; border: none;
-    border-bottom: 1px solid #d7e3e5; padding: 4px 7px; font-weight: 600;
-}
-QWidget[analysisWorkspace="true"] QTabWidget::pane {
-    background: #edf2f3; border: 0; border-top: 1px solid #cadcdf;
-}
-QWidget[analysisWorkspace="true"] QTabBar::tab {
-    background: #e3edef; color: #355860; padding: 6px 10px; margin-right: 3px;
+QTabWidget::pane { background: $canvas; border: 0; border-top: 1px solid $border; }
+QTabBar::tab {
+    background: transparent; color: $muted; padding: 6px 10px; margin-right: 2px;
     border-bottom: 2px solid transparent;
 }
-QWidget[analysisWorkspace="true"] QTabBar::tab:selected {
-    background: #ffffff; border-bottom-color: #177675; color: #153d44;
-}
-QWidget[analysisWorkspace="true"] QTabBar::tab:focus { border-bottom-color: #177675; }
-QWidget[analysisWorkspace="true"] QSplitter::handle { background: #d8e6e8; }
-"""
+QTabBar#workspaceTabs::tab { padding: 7px 12px; font-weight: 600; }
+QTabBar::tab:hover { background: $inset; color: $ink; }
+QTabBar::tab:selected { background: $surface; color: $ink; border-bottom-color: $focus; }
+QTabBar::tab:focus { border: 1px solid $focus; border-bottom-width: 2px; }
+QSplitter::handle { background: $border; }
+QGraphicsView#petriView { border: 1px solid $border; border-radius: 5px; }
+QStatusBar { background: $surface; border-top: 1px solid $border; }
+QLabel#feedback { color: $muted; }
+QLabel#feedback[tone="busy"] { color: $accent; }
+QLabel#feedback[tone="success"] { color: $good; }
+QLabel#feedback[tone="error"] { color: $bad; }
+QProgressBar { border: 1px solid $border; background: $inset; border-radius: 3px; }
+QProgressBar::chunk { background: $chart; }
+QToolTip { background: $surface; color: $ink; border: 1px solid $border; }
+""")
+
+
+def stylesheet(theme: Theme) -> str:
+    return _QSS.substitute(asdict(theme), rail=RAIL, rail_text=RAIL_TEXT, rail_line=RAIL_LINE,
+        rail_hover=RAIL_HOVER, rail_accent=RAIL_ACCENT,
+        brand_bg=BRAND_BG, brand_text=BRAND_TEXT, brand_muted=BRAND_MUTED,
+        up=(_ICONS / "chevron-up.svg").as_posix(), down=(_ICONS / "chevron-down.svg").as_posix(),
+        radius=f"{RADIUS}px", display_size=f"{DISPLAY_SIZE}px", page_size=f"{PAGE_SIZE}px")
+
+
+STYLESHEET = stylesheet(LIGHT)

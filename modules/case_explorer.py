@@ -253,6 +253,17 @@ class CaseIndex:
             return candidates[0]
         return None
 
+    def event_attributes(self, log_or_df: EventLog | pd.DataFrame, case_id: Any, position: int) -> dict:
+        """Read the original attributes of a single event through the existing index."""
+        resolved = self.resolve_case_id(case_id)
+        if resolved is None or position < 0:
+            return {}
+        if self.source_type == "event_log":
+            trace = log_or_df[self._trace_pos_by_case_id[resolved]]
+            return dict(trace[position]) if position < len(trace) else {}
+        rows = self._df_rows_by_case_id[resolved]
+        return log_or_df.iloc[rows[position]].to_dict() if position < len(rows) else {}
+
 
 _INDEX_CACHE: dict[int, tuple[CaseIndex, Any]] = {}
 

@@ -1,9 +1,13 @@
-"""Run the three PM4Py miners on one ordered event projection."""
+"""Prepare XES traces and run PM4Py discovery and evaluation."""
 
 from __future__ import annotations
 
 import logging
+import multiprocessing
 from collections.abc import Callable
+from dataclasses import dataclass
+from itertools import islice
+from math import isfinite
 from time import perf_counter
 from typing import Any
 
@@ -15,6 +19,37 @@ from pm4py.objects.petri_net.obj import Marking, PetriNet
 LOGGER = logging.getLogger(__name__)
 MINERS = ("Alpha Miner", "Heuristics Miner", "Inductive Miner")
 EVENT_SCOPES = ("auto", "complete", "all")
+SOUNDNESS_TIMEOUT_SECONDS = 60
+METRICS = {
+    "fitness": ("Fitness", "Seberapa baik model memutar ulang perilaku yang tercatat di log."),
+    "precision": ("Precision", "Seberapa terbatas perilaku tambahan yang diizinkan model."),
+    "generalization": ("Generalization", "Indikasi dukungan perilaku model dari frekuensi replay, tanpa menguji log terpisah."),
+    "simplicity": ("Simplicity", "Kesederhanaan struktur Petri net menurut derajat arc."),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedLog:
+    log: EventLog
+    metadata: dict[str, Any]
+
+
+@dataclass(frozen=True, eq=False, slots=True)
+class DiscoveredModel:
+    name: str
+    prepared: PreparedLog
+    parameters: dict[str, float]
+    net: PetriNet
+    initial: Marking
+    final: Marking
+    diagram: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ModelEvaluation:
+    model: DiscoveredModel
+    metrics: dict[str, Any]
+    duration_seconds: float
 
 
 def _is_complete(event: Event) -> bool:
@@ -22,14 +57,15 @@ def _is_complete(event: Event) -> bool:
     return isinstance(lifecycle, str) and lifecycle.strip().casefold() == "complete"
 
 
-def _project_log(log: EventLog, scope: str) -> tuple[EventLog, set[str], bool]:
+def _project_log(log: EventLog, scope: str, case_limit: int) -> tuple[EventLog, set[str], bool]:
     """Keep case boundaries and event order, projecting only activity names."""
+    selected_count = min(case_limit, len(log)) if case_limit else len(log)
     complete_only = scope == "complete" or (
-        scope == "auto" and any(_is_complete(event) for trace in log for event in trace)
+        scope == "auto" and any(_is_complete(event) for trace in islice(log, selected_count) for event in trace)
     )
     projected = EventLog()
     activities = set()
-    for trace in log:
+    for trace in islice(log, selected_count):
         events = []
         for event in trace:
             if complete_only and not _is_complete(event):
@@ -40,12 +76,71 @@ def _project_log(log: EventLog, scope: str) -> tuple[EventLog, set[str], bool]:
             activities.add(name)
             events.append(Event({"concept:name": name}))
         if events:
-            projected.append(Trace(events))
+            case_id = trace.attributes.get("concept:name")
+            projected.append(Trace(events, attributes={"concept:name": case_id} if case_id is not None else {}))
     if not projected:
         if complete_only:
             raise ValueError("Tidak ada event berstatus complete. Pilih Semua event untuk memakai seluruh log.")
         raise ValueError("Dataset tidak memiliki event untuk dianalisis.")
     return projected, activities, complete_only
+
+
+def prepare_log(log: EventLog, event_scope: str, source_name: str = "", case_limit: int = 0) -> PreparedLog:
+    if not isinstance(log, EventLog):
+        raise TypeError("Process Discovery memerlukan EventLog PM4Py dari impor XES.")
+    if event_scope not in EVENT_SCOPES:
+        raise ValueError("Pilihan cakupan event tidak dikenal.")
+    if case_limit < 0:
+        raise ValueError("Batas case harus nol atau lebih.")
+    mining_log, activities, complete_only = _project_log(log, event_scope, case_limit)
+    return PreparedLog(mining_log, {
+        "source_name": source_name,
+        "source_case_count": len(log),
+        "source_event_count": sum(len(trace) for trace in log),
+        "case_count": len(mining_log),
+        "event_count": sum(len(trace) for trace in mining_log),
+        "activity_count": len(activities),
+        "lifecycle_filtered": complete_only,
+        "event_scope": event_scope,
+        "case_limit": case_limit,
+        "pm4py_version": pm4py.__version__,
+    })
+
+
+def discover_model(
+    prepared: PreparedLog, name: str, *, dependency_threshold: float = 0.5, noise_threshold: float = 0.0,
+) -> DiscoveredModel:
+    """Run exactly one PM4Py miner. Timing excludes projection and diagram preparation."""
+    if not (0.0 <= dependency_threshold <= 1.0 and 0.0 <= noise_threshold <= 1.0):
+        raise ValueError("Ambang dependency dan noise harus berada di antara 0 dan 1.")
+    configurations = {
+        MINERS[0]: (pm4py.discover_petri_net_alpha, {}),
+        MINERS[1]: (pm4py.discover_petri_net_heuristics, {"dependency_threshold": dependency_threshold}),
+        MINERS[2]: (pm4py.discover_petri_net_inductive, {"noise_threshold": noise_threshold}),
+    }
+    if name not in configurations:
+        raise ValueError(f"Miner tidak dikenal: {name}")
+    discover, parameters = configurations[name]
+    options = {**parameters, "multi_processing": False} if name == MINERS[2] else parameters
+    started = perf_counter()
+    net, initial, final = discover(prepared.log, **options)
+    elapsed = perf_counter() - started
+    if not isinstance(net, PetriNet) or not net.places or not initial or not final:
+        raise ValueError(f"{name} tidak menghasilkan Petri net dengan marking awal dan akhir.")
+    return DiscoveredModel(name, prepared, parameters, net, initial, final, _model_summary(net, initial, final, elapsed))
+
+
+def evaluate_model(
+    model: DiscoveredModel, progress: Callable[[str], None] | None = None, *,
+    soundness_timeout: float = SOUNDNESS_TIMEOUT_SECONDS,
+) -> ModelEvaluation:
+    """Evaluate the exact model and projected log used in discovery."""
+    started = perf_counter()
+    metrics = _evaluate_model(
+        model.prepared.log, model.net, model.initial, model.final, progress,
+        soundness_timeout=soundness_timeout,
+    )
+    return ModelEvaluation(model, metrics, perf_counter() - started)
 
 
 def _metric_result(value: Any = None, error: Exception | str | None = None) -> dict[str, Any]:
@@ -56,26 +151,76 @@ def _metric_result(value: Any = None, error: Exception | str | None = None) -> d
     return {"value": value, "status": "OK", "error": None}
 
 
-def _evaluate_model(
-    log: EventLog, net: PetriNet, initial: Marking, final: Marking
-) -> dict[str, Any]:
-    """Evaluate one Petri net using PM4Py's built-in correctness/quality APIs."""
-    evaluation: dict[str, Any] = {}
-
+def _soundness_result(net: PetriNet, initial: Marking, final: Marking) -> dict[str, Any]:
     try:
-        sound, diagnostics = pm4py.check_soundness(net, initial, final, print_diagnostics=False)
-        evaluation["soundness"] = {
+        sound, diagnostics = pm4py.check_soundness(net, initial, final)
+        if type(sound) is not bool:
+            raise ValueError("PM4Py tidak mengembalikan status soundness Boolean.")
+        details = diagnostics
+        if isinstance(diagnostics, dict):
+            details = next(
+                (messages for key, messages in diagnostics.items()
+                 if getattr(key, "value", key) == "diagnostic_messages"),
+                None,
+            )
+        if isinstance(details, (list, tuple)):
+            details = "\n".join(map(str, details))
+        return {
             "status": "Sound" if sound else "Not Sound",
-            "value": bool(sound),
-            "diagnostics": str(diagnostics) if diagnostics else None,
+            "value": sound,
+            "diagnostics": str(details) if details else None,
             "error": None,
         }
     except Exception as error:
-        evaluation["soundness"] = {
+        LOGGER.exception("Soundness gagal diperiksa")
+        return {
             "status": "N/A", "value": None, "diagnostics": None,
             "error": str(error).strip() or type(error).__name__,
         }
 
+
+def _send_soundness(connection, net: PetriNet, initial: Marking, final: Marking) -> None:
+    with connection:
+        connection.send(_soundness_result(net, initial, final))
+
+
+def _bounded_soundness(net: PetriNet, initial: Marking, final: Marking, timeout: float) -> dict[str, Any]:
+    """Allow other metrics to finish when the coverability graph is too expensive."""
+    context = multiprocessing.get_context("spawn")
+    receiver, sender = context.Pipe(duplex=False)
+    process = context.Process(target=_send_soundness, args=(sender, net, initial, final), daemon=True)
+    try:
+        process.start()
+        sender.close()
+        if receiver.poll(timeout):
+            return receiver.recv()
+        message = f"Pemeriksaan PM4Py melewati batas {timeout:g} detik. Status model belum ditentukan."
+    except (OSError, EOFError, RuntimeError) as error:
+        LOGGER.exception("Proses soundness tidak dapat mengirim hasil")
+        message = str(error).strip() or "Proses pemeriksaan berhenti sebelum menghasilkan status."
+    finally:
+        receiver.close()
+        sender.close()
+        if process.pid is not None:
+            process.join(timeout=0.2)
+            if process.is_alive():
+                process.terminate()
+                process.join()
+        process.close()
+    return {"status": "N/A", "value": None, "diagnostics": None, "error": message}
+
+
+def _evaluate_model(
+    log: EventLog, net: PetriNet, initial: Marking, final: Marking, progress: Callable[[str], None] | None = None,
+    *, soundness_timeout: float | None = None,
+) -> dict[str, Any]:
+    """Evaluate one Petri net using PM4Py's built-in correctness/quality APIs."""
+    if progress:
+        progress("Memeriksa soundness…")
+    evaluation = {"soundness": (
+        _soundness_result(net, initial, final) if soundness_timeout is None
+        else _bounded_soundness(net, initial, final, soundness_timeout)
+    )}
     metric_calls = {
         "fitness": lambda: pm4py.fitness_token_based_replay(log, net, initial, final)["log_fitness"],
         "precision": lambda: pm4py.precision_token_based_replay(log, net, initial, final),
@@ -83,8 +228,13 @@ def _evaluate_model(
         "simplicity": lambda: pm4py.simplicity_petri_net(net, initial, final),
     }
     for name, calculate in metric_calls.items():
+        if progress:
+            progress(f"Menghitung {METRICS[name][0]}…")
         try:
-            evaluation[name] = _metric_result(calculate())
+            value = float(calculate())
+            if not isfinite(value):
+                raise ValueError("PM4Py mengembalikan nilai non-finite.")
+            evaluation[name] = _metric_result(value)
         except Exception as error:
             LOGGER.exception("Metrik %s gagal dihitung", name)
             evaluation[name] = _metric_result(error=error)
@@ -96,7 +246,6 @@ def _model_summary(
     initial: Marking,
     final: Marking,
     elapsed: float,
-    evaluation: dict[str, Any],
 ) -> dict[str, Any]:
     places = sorted(net.places, key=lambda place: str(place.name))
     transitions = sorted(net.transitions, key=lambda transition: (transition.label or "", str(transition.name)))
@@ -125,7 +274,6 @@ def _model_summary(
         "silent_transitions": len(transitions) - visible,
         "arcs": len(arcs),
         "duration_seconds": elapsed,
-        "evaluation": evaluation,
     }
 
 
@@ -138,38 +286,21 @@ def discover_process_models(
     progress: Callable[[int, str], None] | None = None,
 ) -> dict[str, Any]:
     """Mine Petri nets and retain successful models if one miner fails."""
-    if not isinstance(log, EventLog):
-        raise TypeError("Process Discovery memerlukan EventLog PM4Py dari impor XES.")
-    if event_scope not in EVENT_SCOPES:
-        raise ValueError("Pilihan cakupan event tidak dikenal.")
     if not (0.0 <= dependency_threshold <= 1.0 and 0.0 <= noise_threshold <= 1.0):
         raise ValueError("Ambang dependency dan noise harus berada di antara 0 dan 1.")
 
     if progress:
         progress(0, "Menyiapkan log untuk ketiga miner…")
-    source_events = sum(len(trace) for trace in log)
-    mining_log, activities, complete_only = _project_log(log, event_scope)
-    configurations = (
-        lambda: pm4py.discover_petri_net_alpha(mining_log),
-        lambda: pm4py.discover_petri_net_heuristics(mining_log, dependency_threshold=dependency_threshold),
-        lambda: pm4py.discover_petri_net_inductive(
-            mining_log, noise_threshold=noise_threshold, multi_processing=False
-        ),
-    )
+    prepared = prepare_log(log, event_scope)
     models, errors = {}, {}
-    for index, (name, discover) in enumerate(zip(MINERS, configurations)):
+    for index, name in enumerate(MINERS):
         if progress:
             progress(index, f"Menjalankan {name}…")
-        started = perf_counter()
         try:
-            net, initial, final = discover()
-            discovery_elapsed = perf_counter() - started
-            evaluation_started = perf_counter()
-            evaluation = _evaluate_model(mining_log, net, initial, final)
-            evaluation_seconds = perf_counter() - evaluation_started
-            summary = _model_summary(net, initial, final, discovery_elapsed, evaluation)
-            summary["evaluation_duration_seconds"] = evaluation_seconds
-            models[name] = summary
+            model = discover_model(prepared, name, dependency_threshold=dependency_threshold, noise_threshold=noise_threshold)
+            started = perf_counter()
+            evaluation = _evaluate_model(prepared.log, model.net, model.initial, model.final)
+            models[name] = {**model.diagram, "evaluation": evaluation, "evaluation_duration_seconds": perf_counter() - started}
         except Exception as error:
             LOGGER.exception("%s gagal", name)
             errors[name] = str(error).strip() or type(error).__name__
@@ -180,14 +311,7 @@ def discover_process_models(
     return {
         "models": models,
         "errors": errors,
-        "source_case_count": len(log),
-        "source_event_count": source_events,
-        "case_count": len(mining_log),
-        "event_count": sum(len(trace) for trace in mining_log),
-        "activity_count": len(activities),
-        "lifecycle_filtered": complete_only,
-        "event_scope": event_scope,
+        **prepared.metadata,
         "dependency_threshold": dependency_threshold,
         "noise_threshold": noise_threshold,
-        "pm4py_version": getattr(pm4py, "__version__", "Tidak diketahui"),
     }
