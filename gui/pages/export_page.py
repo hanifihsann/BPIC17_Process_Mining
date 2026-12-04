@@ -10,7 +10,7 @@ from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QComboBox, QFileDialog, QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from gui.app_state import AppState
-from gui.widgets.workbench import analysis_intro, plain_label
+from gui.widgets.workbench import plain_label, section
 from modules.export_csv import case_export_rows, export_cases_to_csv, export_completed_summary_to_csv
 
 
@@ -58,7 +58,8 @@ class ExportPage(QWidget):
         self.setProperty("analysisWorkspace", True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        files, file_layout = analysis_intro("Simpan hasil analisis", "Format CSV dengan encoding UTF-8 BOM.")
+        files, file_layout = section("Preset BPIC17")
+        file_layout.addWidget(plain_label("Format CSV dengan encoding UTF-8 BOM.", "helpText"))
         file_layout.addSpacing(5)
 
         summary = QHBoxLayout()
@@ -98,6 +99,18 @@ class ExportPage(QWidget):
         layout.addWidget(files)
         self.status_label = plain_label("", "helpText")
         layout.addWidget(self.status_label)
+        if self._host_window is not None:
+            models, model_layout = section("Model proses")
+            quality = QHBoxLayout()
+            quality.addWidget(plain_label("Ekspor hasil PM4Py dari Model Quality, atau simpan Petri net sebagai PNG atau SVG.", "helpText"), 1)
+            quality_button = QPushButton("Model Quality")
+            quality_button.clicked.connect(lambda: self._host_window.navigate("model_quality"))
+            diagram_button = QPushButton("Petri net")
+            diagram_button.clicked.connect(lambda: self._host_window.navigate("process_discovery"))
+            quality.addWidget(diagram_button)
+            quality.addWidget(quality_button)
+            model_layout.addLayout(quality)
+            layout.addWidget(models)
         layout.addStretch()
 
     @Slot(object)

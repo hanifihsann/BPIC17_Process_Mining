@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
-    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.widgets import DataTable
+from gui.widgets.inspector import InspectorSplitter
 from gui.widgets.workbench import plain_label, section
 from gui.workers import TaskThread
 from modules.case_explorer import (
@@ -68,6 +69,7 @@ class CaseExplorerPage(QWidget):
         self._visible_cases: list[dict[str, Any]] = []
         self._current_case_id: Any | None = None
         self._current_evidence: Any = None
+        self._events: list[dict[str, Any]] = []
         self._pending_open: tuple[Any, Any] | None = None
         self._pending_dataset: tuple[Any, dict[str, Any] | None] | None = None
         self._host_window: Any | None = None
@@ -92,14 +94,11 @@ class CaseExplorerPage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(10)
 
-        search_box, search_layout = section()
-
         controls_row = QHBoxLayout()
         self.search_input = QLineEdit()
         self.search_input.setAccessibleName("Cari Case ID")
         self.search_input.setPlaceholderText("Cari Case ID atau sebagian ID…")
         self.search_input.returnPressed.connect(self.apply_search)
-        controls_row.addWidget(self.search_input, 1)
 
         self.search_button = QPushButton("Cari")
         self.search_button.setObjectName("primaryAction")
@@ -109,18 +108,17 @@ class CaseExplorerPage(QWidget):
 
         controls_row.addWidget(self.search_button)
         controls_row.addWidget(self.reset_button)
-        search_layout.addLayout(controls_row)
 
         self.status_label = plain_label("", "helpText")
-        search_layout.addWidget(self.status_label)
-        root.addWidget(search_box)
+        root.addWidget(self.status_label)
 
-        # Split view: Case list (left) & full event trace (right)
-        splitter = QSplitter(Qt.Horizontal)
-        splitter.setChildrenCollapsible(False)
+        self.inspector = InspectorSplitter(collapse_at=915)
+        splitter = self.inspector
 
         case_list_box, case_list_layout = section("Daftar case")
-        case_list_box.setMinimumWidth(165)
+        case_list_box.setMinimumWidth(180)
+        case_list_layout.addWidget(self.search_input)
+        case_list_layout.addLayout(controls_row)
         self.case_count_label = plain_label("0 case", "helpText")
         case_list_layout.addWidget(self.case_count_label)
 
@@ -132,7 +130,12 @@ class CaseExplorerPage(QWidget):
         case_list_layout.addWidget(self.case_table)
         splitter.addWidget(case_list_box)
 
-        trace_box, trace_layout = section("Trace asli")
+        trace_box, trace_layout = section()
+        heading = QHBoxLayout()
+        heading.addWidget(plain_label("Trace asli", "analysisHeading"))
+        heading.addStretch(1)
+        heading.addWidget(self.inspector.toggle)
+        trace_layout.addLayout(heading)
         self.case_header_label = plain_label("Belum ada case dipilih.", "metricCaption")
         trace_layout.addWidget(self.case_header_label)
         self.evidence_jump = QComboBox()
@@ -149,13 +152,37 @@ class CaseExplorerPage(QWidget):
         )
         self._configure_table(self.event_table)
         self.event_table.horizontalHeader().moveSection(2, 1)
+        self.event_table.currentCellChanged.connect(self._selected_event_changed)
         trace_layout.addWidget(self.event_table)
         splitter.addWidget(trace_box)
 
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 3)
-        splitter.setSizes([225, 650])
+        event_panel, event_layout = section("Detail event")
+        event_panel.setObjectName("inspectorPanel")
+        self._event_title = plain_label("Pilih event", "discoveryMetrics")
+        self._event_attributes = QPlainTextEdit()
+        self._event_attributes.setAccessibleName("Atribut event terpilih")
+        self._event_attributes.setReadOnly(True)
+        self._event_attributes.setPlaceholderText("Klik baris event untuk melihat timestamp, lifecycle, resource, dan atribut asli.")
+        event_layout.addWidget(self._event_title)
+        event_layout.addWidget(self._event_attributes, 1)
+        splitter.attach(event_panel)
+        splitter.setSizes([230, 650, 260])
         root.addWidget(splitter, 1)
+        splitter.splitterMoved.connect(self._adapt_columns)
+        self._adapt_columns()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "event_table"):
+            self._adapt_columns()
+
+    def _adapt_columns(self, *_args) -> None:
+        for column in (2, 3):
+            self.case_table.setColumnHidden(column, self.case_table.width() < 400)
+        for column in (3, 4):
+            self.event_table.setColumnHidden(column, self.event_table.width() < 490)
 
     @staticmethod
     def _configure_table(table: QTableWidget) -> None:
@@ -445,7 +472,10 @@ class CaseExplorerPage(QWidget):
 
     def _render_trace(self, detail: dict[str, Any]) -> None:
         events = detail["events"]
+        self._events = events
         self.evidence_jump.clear()
+        self.event_table.clearSelection()
+        self.event_table.setCurrentCell(-1, -1)
         self.event_table.setRowCount(len(events))
 
         bold_font = QFont()
@@ -488,8 +518,11 @@ class CaseExplorerPage(QWidget):
             self._jump_to_evidence(0)
         else:
             self.event_table.scrollToTop()
+            self._inspect_event(0)
 
     def _clear_trace(self) -> None:
+        self._events = []
+        self._inspect_event(-1)
         self.event_table.setRowCount(0)
         self.evidence_jump.clear()
         self.evidence_jump.hide()
@@ -501,6 +534,31 @@ class CaseExplorerPage(QWidget):
             item = self.event_table.item(row, 0)
             if item is not None:
                 self.event_table.scrollToItem(item, QAbstractItemView.ScrollHint.PositionAtCenter)
+                self._inspect_event(row)
+
+    @Slot(int, int, int, int)
+    def _selected_event_changed(self, row: int, _column: int, _old_row: int, _old_column: int) -> None:
+        self._inspect_event(row)
+
+    def _inspect_event(self, row: int) -> None:
+        if not 0 <= row < len(self._events) or self._case_index is None:
+            self._event_title.setText("Pilih event")
+            self._event_attributes.clear()
+            return
+        event = self._events[row]
+        raw = self._case_index.event_attributes(self._active_log, self._current_case_id, row)
+        feature_keys = {"concept:name", "time:timestamp", "lifecycle:transition", "org:resource", "case:concept:name"}
+        self._event_title.setText(f"#{event['seq']} · {event['activity']}")
+        rows = [
+            f"{label}\n{event.get(key) if event.get(key) is not None else 'Tidak tersedia'}"
+            for label, key in (("Timestamp", "timestamp"), ("Lifecycle", "lifecycle"), ("Resource", "resource"))
+        ]
+        if event.get("is_evidence"):
+            rows.insert(0, f"Bukti\n{event['evidence_role']}")
+        attrs = [f"{key}  ·  {raw[key]}" for key in sorted(raw, key=str) if key not in feature_keys]
+        if attrs:
+            rows.append("Atribut tambahan\n" + "\n".join(attrs))
+        self._event_attributes.setPlainText("\n\n".join(rows))
 
     @Slot(QModelIndex)
     def _on_case_clicked(self, index: QModelIndex) -> None:

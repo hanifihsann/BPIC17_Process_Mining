@@ -3,22 +3,19 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from math import hypot, sqrt
+from math import ceil, floor, hypot, sqrt
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QIODevice, QPointF, QRectF, QSaveFile, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPolygonF, QTransform
+from PySide6.QtCore import QIODevice, QPoint, QPointF, QRect, QRectF, QSaveFile, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPicture, QPolygonF, QTransform
+from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import QGraphicsRectItem, QGraphicsScene, QGraphicsView
 
 
-CANVAS = "#f5f8fa"
-INK = "#193442"
-STROKE = "#587687"
-TEAL = "#1c617e"
-FINISH = "#7a4672"
+from gui.styles import LIGHT, Theme
 LAYER_GAP = 53
-ROW_GAP = 102
+ROW_GAP = 14
 PLACE_RADIUS = 17
 TRANSITION_HALF_WIDTH = 89
 TRANSITION_HALF_HEIGHT = 23
@@ -29,8 +26,7 @@ def _positions(
 ) -> dict[str, QPointF]:
     """Layer connected paths and keep detached places and cycles visible."""
     levels: dict[str, int] = {}
-    seeds = [key for key, node in nodes.items() if node["initial"]]
-    seeds.extend(key for key in nodes if not incoming[key] and key not in seeds)
+    seeds = [key for key, node in nodes.items() if node["initial"] or not incoming[key]]
     levels.update(dict.fromkeys(seeds, 0))
     queue = deque(seeds)
     for seed in (None, *nodes):
@@ -64,10 +60,41 @@ def _positions(
         )
         if level:
             x += previous_width + LAYER_GAP + width
-        for position, key in enumerate(column):
-            points[key] = QPointF(x, (position - (len(column) - 1) / 2) * ROW_GAP)
+        heights = []
+        for key in column:
+            node = nodes[key]
+            if node["kind"] == "place":
+                heights.append(58 if node["initial"] or node["final"] else PLACE_RADIUS * 2)
+            else:
+                heights.append(28 if node["silent"] else TRANSITION_HALF_HEIGHT * 2)
+        y = -(sum(heights) + ROW_GAP * (len(column) - 1)) / 2
+        for key, height in zip(column, heights):
+            points[key] = QPointF(x, y + height / 2)
+            y += height + ROW_GAP
         previous_width = width
     return points
+
+
+def layout_petri_net(model: dict[str, Any]) -> tuple:
+    """Calculate layout and edge ports without creating GUI objects."""
+    nodes = {node["id"]: node for node in model["nodes"]}
+    incoming = {key: [] for key in nodes}
+    outgoing = {key: [] for key in nodes}
+    for source, target in model["edges"]:
+        outgoing[source].append(target)
+        incoming[target].append(source)
+    points = _positions(nodes, incoming, outgoing)
+
+    def ports(adjacency: dict[str, list[str]]) -> dict[tuple[str, str], float]:
+        offsets = {}
+        for key, peers in adjacency.items():
+            neighbors = sorted(set(peers), key=lambda item: (points[item].y(), item))
+            spread = 11 if nodes[key]["kind"] == "place" else 30
+            for index, peer in enumerate(neighbors):
+                offsets[key, peer] = spread * (index / (len(neighbors) - 1) - 0.5) if len(neighbors) > 1 else 0
+        return offsets
+
+    return points, ports(outgoing), ports(incoming)
 
 
 def _add_text(scene: QGraphicsScene, text: str, x: float, y: float, color: str, size: int, bold: bool = False):
@@ -82,8 +109,13 @@ class PetriNetView(QGraphicsView):
 
     zoom_changed = Signal(int)
 
-    def __init__(self, model: dict[str, Any], parent=None) -> None:
+    def __init__(self, model: dict[str, Any], parent=None, *, geometry: tuple | None = None, theme: Theme = LIGHT) -> None:
         super().__init__(parent)
+        self.setObjectName("petriView")
+        self._theme = theme
+        self._diagram = model
+        self._geometry = geometry or layout_petri_net(model)
+        self._active_label = ""
         self._fit_active = True
         self._activity_items: dict[str, list[QGraphicsRectItem]] = defaultdict(list)
         self._highlighted: list[QGraphicsRectItem] = []
@@ -95,27 +127,48 @@ class PetriNetView(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
-        self.setBackgroundBrush(QColor(CANVAS))
         self.setMinimumSize(110, 72)
-        self._draw(model)
+        self._draw(model, self._geometry)
 
-    def _draw(self, model: dict[str, Any]) -> None:
+    def set_theme(self, theme: Theme) -> None:
+        if theme == self._theme:
+            return
+        self._theme = theme
+        center = self.mapToScene(self.viewport().rect().center())
+        self._activity_items.clear()
+        self._highlighted.clear()
+        self.scene().clear()
+        self._draw(self._diagram, self._geometry)
+        self._highlight_label(self._active_label)
+        if self._fit_active:
+            self.fit_model()
+        else:
+            self.centerOn(center)
+        self.viewport().update()
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        painter.fillRect(rect, QColor(self._theme.canvas))
+        step = 24 * max(1, ceil(0.7 / max(self.transform().m11(), 0.001)))
+        painter.setPen(QPen(QColor(self._theme.border), 0))
+        left = floor(rect.left() / step) * step
+        top = floor(rect.top() / step) * step
+        points = [
+            QPointF(x, y)
+            for x in range(left, ceil(rect.right()), step)
+            for y in range(top, ceil(rect.bottom()), step)
+        ]
+        if points:
+            painter.drawPoints(QPolygonF(points))
+
+    def _draw(self, model: dict[str, Any], geometry: tuple) -> None:
         scene = self.scene()
         nodes = {node["id"]: node for node in model["nodes"]}
-        incoming: dict[str, list[str]] = {key: [] for key in nodes}
-        outgoing: dict[str, list[str]] = {key: [] for key in nodes}
-        for source, target in model["edges"]:
-            outgoing[source].append(target)
-            incoming[target].append(source)
-        points = _positions(nodes, incoming, outgoing)
+        points, outgoing, incoming = geometry
 
-        def port(node_id: str, peers: list[str], peer: str, side: int) -> QPointF:
+        def port(node_id: str, offset: float, side: int) -> QPointF:
             center = points[node_id]
             node = nodes[node_id]
             place = node["kind"] == "place"
-            spread = 11 if place else 30
-            neighbors = sorted(set(peers), key=lambda item: (points[item].y(), item))
-            offset = spread * (neighbors.index(peer) / max(1, len(neighbors) - 1) - 0.5) if len(neighbors) > 1 else 0
             half_width = sqrt(PLACE_RADIUS ** 2 - offset ** 2) if place else (
                 20 if node["silent"] else TRANSITION_HALF_WIDTH
             )
@@ -125,8 +178,8 @@ class PetriNetView(QGraphicsView):
             dx = points[target].x() - points[source].x()
             same_layer = dx == 0
             direction = 1 if dx >= 0 else -1
-            start = port(source, outgoing[source], target, direction)
-            end = port(target, incoming[target], source, direction if same_layer else -direction)
+            start = port(source, outgoing[source, target], direction)
+            end = port(target, incoming[target, source], direction if same_layer else -direction)
             bend = 106 if same_layer else max(32, abs(end.x() - start.x()) * 0.43)
             path = QPainterPath(start)
             path.cubicTo(
@@ -134,7 +187,7 @@ class PetriNetView(QGraphicsView):
                 end + QPointF((direction if same_layer else -direction) * bend, 0),
                 end,
             )
-            edge = scene.addPath(path, QPen(QColor(STROKE), 1.5))
+            edge = scene.addPath(path, QPen(QColor(self._theme.muted), 1.5))
             edge.setZValue(-2)
             weight = model["arc_weights"].get((source, target), 1)
             edge.setToolTip(f"{nodes[source]['label']} → {nodes[target]['label']} · bobot {weight}")
@@ -147,12 +200,12 @@ class PetriNetView(QGraphicsView):
                 normal = QPointF(-unit.y(), unit.x()) * 4
                 arrow = scene.addPolygon(
                     QPolygonF([end, base + normal, base - normal]),
-                    QPen(Qt.PenStyle.NoPen), QBrush(QColor(STROKE)),
+                    QPen(Qt.PenStyle.NoPen), QBrush(QColor(self._theme.muted)),
                 )
                 arrow.setZValue(-1)
             if weight != 1:
                 midpoint = path.pointAtPercent(0.48)
-                _add_text(scene, str(weight), midpoint.x(), midpoint.y() - 10, STROKE, 8, True)
+                _add_text(scene, str(weight), midpoint.x(), midpoint.y() - 10, self._theme.muted, 8, True)
 
         for key, node in nodes.items():
             if node["kind"] == "place":
@@ -165,20 +218,20 @@ class PetriNetView(QGraphicsView):
         scene = self.scene()
         x, y = center.x(), center.y()
         initial, final = node["initial"], node["final"]
-        color = TEAL if initial else FINISH if final else STROKE
+        color = self._theme.accent if initial else self._theme.good if final else self._theme.muted
         r = PLACE_RADIUS
         item = scene.addEllipse(
             x - r, y - r, 2 * r, 2 * r, QPen(QColor(color), 2),
-            QBrush(QColor("#e4f1f6" if initial else "#f5e9f1" if final else "#ffffff")),
+            QBrush(QColor(self._theme.selection if initial else self._theme.inset if final else self._theme.surface)),
         )
         item.setToolTip(f"Place {node['id']} · token awal {initial} · token akhir {final}")
         if initial:
             if initial == 1:
-                scene.addEllipse(x - 4, y - 4, 8, 8, QPen(Qt.PenStyle.NoPen), QBrush(QColor(TEAL)))
+                scene.addEllipse(x - 4, y - 4, 8, 8, QPen(Qt.PenStyle.NoPen), QBrush(QColor(self._theme.accent)))
             else:
-                _add_text(scene, str(initial), x, y, TEAL, 9, True)
+                _add_text(scene, str(initial), x, y, self._theme.accent, 9, True)
         if final:
-            scene.addEllipse(x - 11, y - 11, 22, 22, QPen(QColor(FINISH), 1.2))
+            scene.addEllipse(x - 11, y - 11, 22, 22, QPen(QColor(self._theme.good), 1.2))
         markings = [f"{label} {count}" for label, count in (("Awal", initial), ("Akhir", final)) if count]
         if markings:
             _add_text(scene, " · ".join(markings), x, y + 30, color, 8, True)
@@ -187,18 +240,18 @@ class PetriNetView(QGraphicsView):
         scene = self.scene()
         x, y = center.x(), center.y()
         if node["silent"]:
-            item = scene.addRect(x - 20, y - 14, 40, 28, QPen(QColor(STROKE), 1.4), QBrush(QColor("#e5edf2")))
-            _add_text(scene, "τ", x, y, INK, 10, True)
+            item = scene.addRect(x - 20, y - 14, 40, 28, QPen(QColor(self._theme.muted), 1.4), QBrush(QColor(self._theme.inset)))
+            _add_text(scene, "τ", x, y, self._theme.ink, 10, True)
             item.setToolTip("Transisi tak terlihat (τ)")
             return
 
         width, height = TRANSITION_HALF_WIDTH * 2, TRANSITION_HALF_HEIGHT * 2
         item = scene.addRect(x - width / 2, y - height / 2, width, height,
-                             QPen(QColor(TEAL), 1.4), QBrush(QColor("#ffffff")))
+                             QPen(QColor(self._theme.accent), 1.4), QBrush(QColor(self._theme.surface)))
         self._activity_items[node["label"]].append(item)
         item.setToolTip(node["label"])
         text = scene.addText(node["label"], QFont("Segoe UI", 10, QFont.Weight.DemiBold))
-        text.setDefaultTextColor(QColor(INK))
+        text.setDefaultTextColor(QColor(self._theme.ink))
         text.setTextWidth(width - 10)
         option = text.document().defaultTextOption()
         option.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -263,37 +316,83 @@ class PetriNetView(QGraphicsView):
 
     def focus_activity(self, label: str) -> None:
         """Find the selected label at a readable zoom level."""
+        self._active_label = label
+        self._highlight_label(label)
+        if self._highlighted:
+            self.reset_zoom()
+            self.centerOn(self._highlighted[0])
+
+    def _highlight_label(self, label: str) -> None:
         for item in self._highlighted:
-            item.setPen(QPen(QColor(TEAL), 1.4))
-            item.setBrush(QBrush(QColor("#ffffff")))
+            item.setPen(QPen(QColor(self._theme.accent), 1.4))
+            item.setBrush(QBrush(QColor(self._theme.surface)))
         self._highlighted = self._activity_items.get(label, [])
         if not self._highlighted:
             return
         for item in self._highlighted:
-            item.setPen(QPen(QColor(TEAL), 3))
-            item.setBrush(QBrush(QColor("#e4f1f6")))
-        self.reset_zoom()
-        self.centerOn(self._highlighted[0])
+            item.setPen(QPen(QColor(self._theme.accent), 3))
+            item.setBrush(QBrush(QColor(self._theme.selection)))
 
-    def save_png(self, path: Path) -> None:
-        """Export the full scene with a bounded raster size and atomic write."""
+    def snapshot(self) -> tuple[QPicture, QSize]:
+        """Record draw commands on the scene thread for off-thread raster export."""
         bounds = self.sceneRect()
         longest_side = max(bounds.width(), bounds.height(), 1)
         scale = min(2, 4096 / longest_side)
         width, height = max(1, round(bounds.width() * scale)), max(1, round(bounds.height() * scale))
-        image = QImage(width, height, QImage.Format.Format_RGB32)
-        image.fill(QColor(CANVAS))
-        painter = QPainter(image)
+        picture = QPicture()
+        painter = QPainter(picture)
         try:
             painter.setRenderHints(self.renderHints())
-            self.scene().render(painter, QRectF(0, 0, width, height), bounds)
+            target = QRectF(0, 0, width, height)
+            painter.fillRect(target, QColor(self._theme.canvas))
+            self.scene().render(painter, target, bounds)
         finally:
             painter.end()
-        target = QSaveFile(str(path))
-        if not target.open(QIODevice.OpenModeFlag.WriteOnly):
-            raise OSError(target.errorString())
-        if not image.save(target, "PNG"):
-            target.cancelWriting()
-            raise OSError("Qt gagal menulis diagram PNG.")
-        if not target.commit():
-            raise OSError(target.errorString())
+        return picture, QSize(width, height)
+
+    def save_png(self, path: Path) -> None:
+        write_png(self.snapshot(), path)
+
+
+def write_png(snapshot: tuple[QPicture, QSize], path: Path) -> None:
+    """Rasterize and atomically write a snapshot without accessing the scene."""
+    picture, size = snapshot
+    image = QImage(size, QImage.Format.Format_RGB32)
+    if image.isNull():
+        raise OSError("Qt gagal menyiapkan gambar Petri net.")
+    image.fill(QColor(LIGHT.canvas))
+    painter = QPainter(image)
+    try:
+        painter.drawPicture(0, 0, picture)
+    finally:
+        painter.end()
+    target = QSaveFile(str(path))
+    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise OSError(target.errorString())
+    if not image.save(target, "PNG"):
+        target.cancelWriting()
+        raise OSError("Qt gagal menulis diagram PNG.")
+    if not target.commit():
+        raise OSError(target.errorString())
+
+def write_svg(snapshot: tuple[QPicture, QSize], path: Path) -> None:
+    """Write native vector drawing commands with an atomic replacement."""
+    picture, size = snapshot
+    target = QSaveFile(str(path))
+    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise OSError(target.errorString())
+    generator = QSvgGenerator()
+    generator.setOutputDevice(target)
+    generator.setSize(size)
+    generator.setViewBox(QRect(QPoint(0, 0), size))
+    generator.setTitle("Petri net · Process Intelligence Studio")
+    painter = QPainter()
+    if not painter.begin(generator):
+        target.cancelWriting()
+        raise OSError("Qt gagal menyiapkan diagram SVG.")
+    try:
+        painter.drawPicture(0, 0, picture)
+    finally:
+        painter.end()
+    if not target.commit():
+        raise OSError(target.errorString())

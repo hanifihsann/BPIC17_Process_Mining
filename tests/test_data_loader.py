@@ -1,10 +1,13 @@
+import gzip
+import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 from pm4py.objects.log.obj import Event, EventLog, Trace
 
-from modules.data_loader import get_case_trace, validate_log
+from modules.data_loader import get_case_trace, load_xes, validate_log
 
 
 def make_log(timestamp, case_id="Case_1"):
@@ -13,6 +16,21 @@ def make_log(timestamp, case_id="Case_1"):
 
 
 class ValidateLogTests(unittest.TestCase):
+    def test_load_compressed_xes(self):
+        content = (
+            '<log><trace><string key="concept:name" value="Case_1"/>'
+            '<event><string key="concept:name" value="Triage"/>'
+            '<date key="time:timestamp" value="2026-01-01T00:00:00.000+00:00"/>'
+            '</event></trace></log>'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "event-log.xes.gz"
+            path.write_bytes(gzip.compress(content.encode()))
+            log, metadata = load_xes(path)
+        self.assertEqual(metadata["extension"], ".xes.gz")
+        self.assertTrue(metadata["validation"]["valid"])
+        self.assertEqual(log[0][0]["concept:name"], "Triage")
+
     def test_valid_timestamp(self):
         result = validate_log(
             make_log(datetime(2026, 1, 1, tzinfo=timezone.utc))

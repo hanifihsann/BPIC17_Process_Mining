@@ -1,4 +1,4 @@
-"""Entry point for the BPIC17 desktop application."""
+"""Entry point for Process Intelligence Studio."""
 
 import logging
 import sys
@@ -17,13 +17,21 @@ def setup_feature_pages(window: MainWindow) -> None:
     from gui.pages.export_page import ExportPage
     from gui.pages.exercise_115_118_page import Exercise115118Page
     from gui.pages.process_discovery_page import ProcessDiscoveryPage
+    from gui.pages.model_quality_page import ModelQualityPage
+    from modules import exercise_117, exercise_115_118, exercise_1122
 
-    discovery_page = ProcessDiscoveryPage()
-    window.install_page(
-        "process_discovery",
-        discovery_page,
-        discovery_page.bind_main_window(window),
-    )
+    window.register_preset("exercise_117", (
+        exercise_117.DEFAULT_ACCEPTED_ACTIVITY, exercise_117.DEFAULT_REFUSED_ACTIVITY,
+        exercise_117.DEFAULT_CANCELLED_ACTIVITY,
+    ))
+    window.register_preset("exercise_115_118", (exercise_115_118.DEFAULT_ACTIVITY,))
+    window.register_preset("exercise_1122", (exercise_1122.DEFAULT_CANCELLED_ACTIVITY, exercise_1122.DEFAULT_ACCEPTED_ACTIVITY))
+
+    discovery = ProcessDiscoveryPage(window)
+    quality = ModelQualityPage(window)
+    discovery.evaluation_requested.connect(quality.open_evaluation)
+    window.install_page("process_discovery", discovery)
+    window.install_page("model_quality", quality)
 
     # Hasta: Exercises 11.15 and 11.18
     ex115118_page = Exercise115118Page()
@@ -56,7 +64,7 @@ def setup_feature_pages(window: MainWindow) -> None:
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     app = QApplication(sys.argv)
-    app.setApplicationName("BPIC17 Process Mining")
+    app.setApplicationName("Process Intelligence Studio")
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLESHEET)

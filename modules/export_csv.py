@@ -11,7 +11,10 @@ import csv
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from modules.process_discovery import ModelEvaluation
 
 
 SUMMARY_HEADERS = [
@@ -126,6 +129,29 @@ def export_completed_summary_to_csv(
 ) -> Path:
     """Export completed analyses into a single summary CSV."""
     return _write_csv(filepath, SUMMARY_HEADERS, (row for result in results for row in _summary_rows(result)))
+
+
+def export_model_evaluation(result: ModelEvaluation, filepath: str | Path) -> Path:
+    """Export the quality results and their exact discovery configuration."""
+    model = result.model
+    meta = model.prepared.metadata
+    header = (
+        "Dataset", "Miner", "PM4Py", "Parameter discovery", "Cakupan", "Filter complete", "Batas case",
+        "Case sumber", "Event sumber", "Case digunakan", "Event digunakan", "Aktivitas",
+        "Discovery (detik)", "Evaluasi (detik)", "Metrik", "Status", "Nilai", "Alasan atau diagnostik",
+    )
+    provenance = (
+        meta["source_name"], model.name, meta["pm4py_version"],
+        ", ".join(f"{name}={value}" for name, value in model.parameters.items()) or "default",
+        meta["event_scope"], meta["lifecycle_filtered"], meta["case_limit"],
+        meta["source_case_count"], meta["source_event_count"], meta["case_count"],
+        meta["event_count"], meta["activity_count"], model.diagram["duration_seconds"], result.duration_seconds,
+    )
+    rows = (
+        (*provenance, name, metric["status"], metric["value"], metric.get("error") or metric.get("diagnostics"))
+        for name, metric in result.metrics.items()
+    )
+    return _write_csv(filepath, header, rows)
 
 
 def export_cases_to_csv(

@@ -1,5 +1,6 @@
 """Regression checks for Stage 2 mining, shared state, and Petri-net controls."""
 
+import csv
 import os
 import tempfile
 import unittest
@@ -11,13 +12,16 @@ import pm4py
 from pm4py.objects.log.obj import Event, EventLog, Trace
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QComboBox, QFileDialog, QMessageBox, QPushButton
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QApplication, QFileDialog
 
 from gui.app_state import ActiveDataset
 from gui.main_window import MainWindow
-from gui.pages.process_discovery_page import PAGE_KEY, ModelPanel
+from gui.pages.process_discovery_page import PAGE_KEY, QUALITY_KEY, ModelPanel
 from main import setup_feature_pages
-from modules.process_discovery import MINERS, discover_process_models
+from modules.process_discovery import (
+    MINERS, _soundness_result, discover_model, discover_process_models, evaluate_model, prepare_log,
+)
 
 
 def fixture() -> EventLog:
@@ -41,6 +45,40 @@ def fixture() -> EventLog:
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_soundness_tuple_invalid_return_and_diagnostics(self):
+        model = discover_model(prepare_log(fixture(), "complete"), MINERS[2])
+        args = model.net, model.initial, model.final
+        with patch("pm4py.check_soundness", return_value=(False, {"diagnostic_messages": ["deadlock"]})):
+            result = _soundness_result(*args)
+        self.assertEqual(result["status"], "Not Sound")
+        self.assertEqual(result["diagnostics"], "deadlock")
+        with patch("pm4py.check_soundness", return_value=("true", {})), self.assertLogs("modules.process_discovery"):
+            self.assertEqual(_soundness_result(*args)["status"], "N/A")
+
+    def test_subset_and_invalid_model(self):
+        prepared = prepare_log(fixture(), "all", "test.xes", case_limit=2)
+        self.assertEqual([trace.attributes["concept:name"] for trace in prepared.log], ["0", "1"])
+        self.assertEqual((prepared.metadata["case_count"], prepared.metadata["event_count"]), (2, 8))
+        with patch("pm4py.discover_petri_net_alpha", return_value=(None, None, None)):
+            with self.assertRaisesRegex(ValueError, "Petri net"):
+                discover_model(prepared, MINERS[0])
+
+    def test_independent_metrics_survive_soundness_timeout(self):
+        prepared = prepare_log(fixture(), "complete")
+        model = discover_model(prepared, MINERS[2])
+        result = evaluate_model(model, soundness_timeout=0.001)
+        self.assertEqual(result.metrics["soundness"]["status"], "N/A")
+        self.assertIn("batas", result.metrics["soundness"]["error"])
+        args = (prepared.log, model.net, model.initial, model.final)
+        expected = {
+            "fitness": pm4py.fitness_token_based_replay(*args)["log_fitness"],
+            "precision": pm4py.precision_token_based_replay(*args),
+            "generalization": pm4py.generalization_tbr(*args),
+            "simplicity": pm4py.simplicity_petri_net(*args[1:]),
+        }
+        for key, value in expected.items():
+            self.assertAlmostEqual(result.metrics[key]["value"], value)
+
     def test_pm4py_soundness_and_quality_metrics_are_reported(self):
         result = discover_process_models(fixture())
         required = {"soundness", "fitness", "precision", "generalization", "simplicity"}
@@ -122,7 +160,7 @@ class DiscoveryGuiTests(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = QApplication.instance() or QApplication([])
 
-    def wait_for(self, condition):
+    def wait_for(self, condition, timeout_ms=12_000):
         if condition():
             return
         loop = QEventLoop()
@@ -134,15 +172,45 @@ class DiscoveryGuiTests(unittest.TestCase):
 
         timer.timeout.connect(check)
         timer.start(10)
-        QTimer.singleShot(12_000, loop, loop.quit)
+        QTimer.singleShot(timeout_ms, loop, loop.quit)
         loop.exec()
         self.assertTrue(condition())
 
-    def test_discovery_page_run_export_reset_rerun_and_dataset_change(self):
+    def test_discovery_can_recover_from_empty_lifecycle_scope(self):
+        window = MainWindow()
+        setup_feature_pages(window)
+        page = window._page_widgets[PAGE_KEY]
+        log = EventLog([Trace(
+            [Event({"concept:name": "A"}), Event({"concept:name": "B"})],
+            attributes={"concept:name": "case-1"},
+        )])
+        window.state.activate(ActiveDataset(log, {
+            "file_name": "no-lifecycle.xes", "case_count": 1, "event_count": 2,
+        }, {}))
+        window.navigate(PAGE_KEY)
+        try:
+            page.event_scope.setCurrentIndex(page.event_scope.findData("complete"))
+            with self.assertLogs("gui.workers", "ERROR"):
+                page.run_button.click()
+                self.wait_for(lambda: not window.busy)
+            self.assertIn("Tidak ada event berstatus complete", page._empty_text.text())
+            self.assertFalse(window.state.has_result(PAGE_KEY))
+            page.event_scope.setCurrentIndex(page.event_scope.findData("all"))
+            page.run_button.click()
+            self.wait_for(lambda: not window.busy)
+            self.assertTrue(window.state.has_result(PAGE_KEY))
+        finally:
+            explorer = window._page_widgets["case_explorer"]
+            self.wait_for(lambda: not window.busy and not explorer.is_indexing())
+            window.close()
+            window.deleteLater()
+
+    def test_discovery_canvas_quality_exports_algorithms_and_dataset_change(self):
         window = MainWindow()
         setup_feature_pages(window)
         window.show()
         page = window._page_widgets[PAGE_KEY]
+        quality = window._page_widgets[QUALITY_KEY]
 
         def activate(log, filename):
             window.state.activate(ActiveDataset(log, {
@@ -152,51 +220,72 @@ class DiscoveryGuiTests(unittest.TestCase):
 
         try:
             window.navigate(PAGE_KEY)
-            self.assertFalse(page.task_controls.run_button.isEnabled())
+            self.assertFalse(page.run_button.isEnabled())
             activate(fixture(), "fixture.xes")
-            page.task_controls.run_button.click()
+            page.event_scope.setCurrentIndex(page.event_scope.findData("complete"))
+            page.run_button.click()
             self.assertTrue(window.busy)
             self.assertFalse(page.event_scope.isEnabled())
             self.wait_for(lambda: not window.busy)
-            self.assertEqual(page.tabs.count(), 4)
-            self.assertIn("6/9 event", page.status_label.text())
-            page.tabs.setCurrentIndex(1)
-            panel = page.tabs.currentWidget().findChild(ModelPanel)
+            alpha = window.state.result(PAGE_KEY)[0]
+            self.assertEqual(alpha.name, MINERS[0])
+            self.assertEqual(alpha.prepared.metadata["event_count"], 6)
+            self.assertFalse(window.state.has_result(QUALITY_KEY))
+            panel = page.findChild(ModelPanel)
             self.assertIsNotNone(panel)
             self.app.processEvents()
-            choices = panel.findChild(QComboBox)
+            choices = panel.activity
             self.assertEqual(choices.currentIndex(), -1)
             choices.setCurrentIndex(choices.findText("B"))
             choices.textActivated.emit("B")
             self.assertEqual(panel.view.transform().m11(), 1.0)
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "petri-net"
-                save = next(button for button in panel.findChildren(QPushButton) if button.text() == "Simpan PNG")
-                with (
-                    patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "PNG")),
-                    patch.object(QMessageBox, "information") as saved,
-                ):
-                    save.click()
-                saved.assert_called_once()
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "PNG")):
+                    panel.save_button.click()
+                self.wait_for(lambda: not window.busy)
                 image = QImage(str(path.with_suffix(".png")))
                 self.assertFalse(image.isNull())
                 self.assertGreater(image.width(), 100)
+                path = Path(tmp) / "petri-vector"
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "SVG (*.svg)")):
+                    panel.save_button.click()
+                self.wait_for(lambda: not window.busy)
+                self.assertTrue(QSvgRenderer(str(path.with_suffix(".svg"))).isValid())
+                window.theme_button.click()
+                self.assertEqual(panel.view.transform().m11(), 1.0)
+                self.assertIs(window.state.result(PAGE_KEY)[0], alpha)
 
-            page.event_scope.setCurrentIndex(page.event_scope.findData("all"))
-            self.assertIn("pengaturan baru", page.status_label.text())
-            page.task_controls.reset_button.click()
-            self.assertEqual(page.tabs.count(), 0)
-            page.task_controls.rerun_button.click()
-            self.assertTrue(window.busy)
-            self.wait_for(lambda: not window.busy)
-            self.assertEqual(window.state.result(PAGE_KEY)["event_scope"], "auto")
+                window.navigate(QUALITY_KEY)
+                quality.run_button.click()
+                self.wait_for(lambda: not window.busy, timeout_ms=85_000)
+                outcome = window.state.result(QUALITY_KEY)
+                self.assertIs(outcome.model, alpha)
+                self.assertIn(outcome.metrics["soundness"]["status"], {"Sound", "Not Sound"})
+                path = Path(tmp) / "quality.csv"
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "CSV")):
+                    quality.export_button.click()
+                self.wait_for(lambda: not window.busy)
+                with path.open(encoding="utf-8-sig", newline="") as stream:
+                    rows = list(csv.DictReader(stream))
+                self.assertEqual(len(rows), 5)
+                self.assertTrue(all(row["Miner"] == MINERS[0] for row in rows))
+                self.assertIs(window.state.result(QUALITY_KEY), outcome)
 
-            page.task_controls.run_button.click()
+            window.navigate(PAGE_KEY)
+            page.algorithm.setCurrentIndex(page.algorithm.findData(MINERS[2]))
+            self.assertIsNone(window.state.result(PAGE_KEY))
+            self.assertIsNone(window.state.result(QUALITY_KEY))
+            self.assertFalse(quality.run_button.isEnabled())
+            page.run_button.click()
             self.wait_for(lambda: not window.busy)
-            self.assertEqual(window.state.result(PAGE_KEY)["event_scope"], "all")
+            inductive = window.state.result(PAGE_KEY)[0]
+            self.assertIs(inductive.prepared, alpha.prepared)
+            self.assertEqual(inductive.parameters, {"noise_threshold": 0.0})
             activate(fixture(), "replacement.xes")
-            self.assertEqual(page.tabs.count(), 0)
-            self.assertFalse(page.task_controls.rerun_button.isEnabled())
+            self.assertIsNone(window.state.result(PAGE_KEY))
+            self.assertIsNone(window.state.result(QUALITY_KEY))
+            self.assertTrue(quality.export_button.isHidden())
         finally:
             explorer = window._page_widgets["case_explorer"]
             self.wait_for(lambda: not window.busy and not explorer.is_indexing())

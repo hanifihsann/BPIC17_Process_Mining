@@ -1,62 +1,60 @@
-# BPIC17 Process Mining
+# Process Intelligence Studio
 
-Aplikasi desktop untuk proyek kelompok Data Mining yang kini mencakup **Tahap 1 dan Tahap 2**. Aplikasi membaca riwayat proses pengajuan pinjaman dari dataset **BPI Challenge 2017 (BPIC17)**, menjawab delapan butir latihan Tahap 1, dan menemukan model proses dengan Alpha Miner, Heuristic Miner, serta Inductive Miner. Setiap hasil dihitung dari file XES yang dipilih. Case Explorer menampilkan trace asli beserta event yang menjadi bukti, dan hasil latihan dapat diekspor ke CSV.
+Aplikasi desktop PySide6 dan PM4Py untuk memuat event log XES, menelusuri trace, membangun Petri net, dan mengevaluasi model. **Tahap 1** berisi preset analisis BPI Challenge 2017. **Tahap 2** menjalankan Exercise 11.10 pada Sepsis Cases Event Log dan dapat dipakai dengan XES lain yang memenuhi atribut wajib.
 
-Dalam aplikasi ini, **case** adalah satu pengajuan pinjaman, **event** adalah satu kejadian pada pengajuan tersebut, dan **trace** adalah seluruh event pada satu case sesuai urutan aslinya. PM4Py membaca XES dan PySide6 menyediakan antarmuka desktop.
+Satu *case* mewakili satu instans proses, misalnya satu pengajuan pinjaman atau satu jalur penanganan pasien. *Event* adalah kejadian dalam case tersebut. *Trace* adalah rangkaian event dari satu case menurut urutan asli log.
 
-[![Hasil Exercise 11.7 A–E pada dataset BPIC17](docs/screenshots/03_exercise_117.png)](docs/screenshots/03_exercise_117.png)
+[Dashboard Sepsis](docs/screenshots/sepsis_dashboard.png) · [Petri net Alpha](docs/screenshots/sepsis_alpha.png) · [Model Quality](docs/screenshots/sepsis_quality.png) · [Audit redesign Studio](docs/studio_ui.md)
 
-[Persiapan Windows](#persiapan-di-windows) · [Demo langsung](#demo-langsung) · [Pengujian](#pengujian) · [Laporan dan screenshot](docs/test_report.md)
+[Panduan video Tahap 2](docs/demo_tahap2.md) · [Eksperimen dan hasil](docs/tahap2.md) · [Audit pengujian](docs/audit_tahap2.md) · [Revisi Tahap 1](docs/revisi_tahap1.md)
 
-## Persiapan di Windows
+## Instalasi Windows
 
-### 1. Siapkan aplikasi
-
-Pasang Git dan Python 3.13, lalu jalankan perintah berikut di PowerShell. Jika repositori sudah dikloning, buka foldernya dan mulai dari pembuatan virtual environment.
+Pasang Git dan Python 3.13. Bila sudah berada di folder repository, langsung jalankan langkah pembuatan virtual environment.
 
 ```powershell
 git clone https://github.com/hanifihsann/BPIC17_Process_Mining.git
 Set-Location .\BPIC17_Process_Mining
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-Versi yang dipakai saat audit adalah Python 3.13, PySide6 6.11.3, PM4Py 2.7.23.13, dan pandas 2.3.3. Versi yang terpasang bisa diperiksa melalui **Bantuan → About**.
-
-### 2. Siapkan dataset
-
-Gunakan XES yang ditetapkan dosen atau unduh **BPI Challenge 2017 versi 1**, event log pengajuan pinjaman yang diterbitkan Boudewijn van Dongen (2017) dengan DOI `10.4121/uuid:5f3067df-f10b-45da-b98b-86ae4c7a310b`. Dataset disimpan lokal. [Rekaman dataset 4TU](https://data.4tu.nl/articles/_/12696884/1) · [Unduh arsip XES](https://data.4tu.nl/file/34c3f44b-3101-4ea9-8281-e38905c68b8d/f3aec4f7-d52c-4217-82f4-57d719a8298c)
-
-Jika sudah memiliki file `.xes`, gunakan file tersebut langsung. Untuk arsip `BPI Challenge 2017.xes.gz`, buat folder `data` dengan perintah berikut.
-
-```powershell
-New-Item -ItemType Directory -Force .\data | Out-Null
-```
-
-Simpan arsip unduhan di `data`, lalu jalankan perintah ekstraksi di bawah. Lewati langkah ini jika file hasil sudah tersedia.
-
-```powershell
-@'
-import gzip
-from pathlib import Path
-from shutil import copyfileobj
-
-folder = Path("data")
-with gzip.open(folder / "BPI Challenge 2017.xes.gz", "rb") as archive:
-    with (folder / "BPI Challenge 2017.xes").open("xb") as xes:
-        copyfileobj(archive, xes)
-'@ | .\.venv\Scripts\python.exe -
-```
-
-### 3. Buka aplikasi
-
-```powershell
 .\.venv\Scripts\python.exe main.py
 ```
 
-## Demo langsung
+Versi uji meliputi PySide6 6.11.3, PM4Py 2.7.23.13, pandas 2.3.3, dan PuLP 3.3.0. PuLP menyediakan solver yang dipilih PM4Py untuk invariant pada soundness. Viewer Petri net dirender langsung di Qt dan berjalan tanpa instalasi Graphviz. Lihat versi terpasang lewat **Bantuan → About**.
 
-Sebelum presentasi, ekstrak dataset dan siapkan folder tujuan untuk menyimpan CSV. Angka berikut adalah hasil verifikasi pada **BPIC17 versi 1**. File XES lain akan menghasilkan angka sesuai isinya.
+## Navigasi Studio
+
+- **Home** membuka dashboard. Distribusi aktivitas dan histogram durasi dihitung dari log aktif.
+- **Data** membuka **Import Dataset**, **Overview**, dan **Case Explorer**. Seret satu berkas XES ke halaman impor atau gunakan `Ctrl+O`. Di Case Explorer, pilih baris event untuk membaca detail di **Inspector**.
+- **Proses** membuka **Process Discovery** dan **Model Quality**. **Inspector** menampilkan metadata tanpa menutup kanvas. Seret pemisah panel untuk mengatur lebar.
+- **BPIC17** berisi tiga panel latihan Tahap 1. **Ekspor** menyediakan CSV latihan dan akses ke ekspor model.
+- Sidebar menyesuaikan lebar jendela. Tombol panel atau `Ctrl+Shift+B` beralih antara label lengkap dan tampilan ringkas ketika ruang mencukupi. Gunakan `Ctrl+1` hingga `Ctrl+5` untuk berpindah workspace.
+- Tombol **Gelap** atau **Terang** mengubah tema selama sesi. **Bantuan** dan `F1` membuka About.
+
+## Siapkan event log
+
+Simpan file lokal di `cases` atau folder lain yang bisa diakses. Pilih `.xes` atau `.xes.gz` langsung melalui **Import Dataset**.
+
+| Dataset | Penggunaan | Sumber |
+|---|---|---|
+| `BPI Challenge 2017.xes` | Demo preset pinjaman Tahap 1 | [BPI Challenge 2017 · 4TU](https://data.4tu.nl/articles/_/12696884/1) |
+| `Sepsis Cases - Event Log.xes` | Demo Exercise 11.10 dan metrik kualitas | [Sepsis Cases · DOI 4TU](https://doi.org/10.4121/uuid:915d2bfb-7e84-49ad-a286-dc35f063a460) |
+| XES lain | Dashboard, Overview, Case Explorer, discovery, dan evaluasi | Pakai `concept:name` pada trace sebagai Case ID, `concept:name` pada event sebagai aktivitas, serta `time:timestamp` sebagai timestamp. |
+
+Atribut lifecycle dan resource opsional untuk fitur umum. Jika validasi gagal, perbaiki atribut atau pilih file lain. Aplikasi mempertahankan dataset aktif jika pengganti gagal dimuat.
+
+## Demo Tahap 2
+
+1. Impor Sepsis. Ringkasan XES yang diuji berisi **1.050 case · 15.214 event · 16 aktivitas**.
+2. Dari **Overview**, klik **Buka Process Discovery**. Pilih **Alpha Miner**, **Semua event**, dan **Log lengkap**. Klik **Jalankan discovery**. Alpha memakai parameter default.
+3. Periksa **Petri net** dan buka **Inspector** untuk detail eksperimen. Lingkaran adalah place, kotak menunjukkan aktivitas, `τ` adalah transisi tak terlihat, dan **Awal/Akhir** menandai token. Gunakan **Pas layar**, tombol zoom, **Ctrl + roda mouse**, pemilih aktivitas, atau **Perbesar**. **Ekspor** menyimpan seluruh diagram dalam PNG atau SVG.
+4. Klik **Evaluasi model**. Halaman **Model Quality** menjalankan soundness, fitness, precision, generalization, dan simplicity. Buka diagnostik jika tersedia atau klik **Ekspor CSV** untuk menyimpan kelima hasil dan konfigurasi model.
+5. Kembali ke **Process Discovery** dan ulangi dengan **Inductive Miner**, `noise_threshold = 0.0`, serta cakupan yang sama. Heuristics Miner tersedia sebagai tambahan.
+6. Jika soundness tampil **N/A**, baca alasannya. Pada log Sepsis lengkap, Inductive mencapai batas 60 detik di pemeriksaan PM4Py. Empat metrik tetap dihitung. Untuk mengulang eksperimen subset, gunakan **Batas case** yang sama di kedua miner. [Hasil log penuh dan subset](docs/tahap2.md)
+
+## Demo Tahap 1
+
+Gunakan BPI Challenge 2017 versi 1. File XES lain tetap bisa dipakai untuk fitur umum. Preset BPIC17 memberi alasan jika aktivitas soal tidak tersedia.
 
 | Langkah | Aksi di aplikasi | Yang ditunjukkan |
 |---|---|---|
@@ -71,38 +69,21 @@ Sebelum presentasi, ekstrak dataset dan siapkan folder tujuan untuk menyimpan CS
 
 Case Explorer menampilkan nomor urut mulai dari **1**, sedangkan kolom **Posisi Evidence (0-based)** di CSV dimulai dari **0**. Jika tombol ekspor belum aktif, jalankan latihan yang sesuai dengan kategori yang dipilih. Impor file baru yang berhasil mengosongkan hasil sebelumnya.
 
-## Tahap 2 — Process Discovery
-
-1. Impor file XES, lalu buka **Process Discovery**. Ketiga miner memakai urutan event yang sama dari dataset aktif.
-2. Pilih **Cakupan event**. **Otomatis** memakai event berstatus `complete` bila setidaknya satu event lengkap tersedia, lalu mengabaikan trace yang menjadi kosong. **Hanya lifecycle complete** mensyaratkan event `complete`. **Semua event** memakai seluruh lifecycle.
-3. Atur **Heuristics · dependency** (awal `0,50`) dan **Inductive · noise** (awal `0,00`) bila diperlukan, lalu klik **Jalankan 3 Miner**. Progress menunjukkan miner yang sedang berjalan.
-4. Buka **Bandingkan** untuk melihat jumlah place, transisi berlabel dan tak terlihat, arc, serta waktu tiap miner. Pilih tab miner untuk membuka Petri net. Lingkaran adalah place, kotak adalah aktivitas, dan `τ` adalah transisi tak terlihat. Label **Awal** dan **Akhir** menunjukkan marking dan jumlah token.
-5. Gunakan **Pas layar** untuk menampilkan seluruh diagram, **Fokus aktivitas** untuk melompat ke aktivitas yang dipilih, atau **Jendela besar** untuk presentasi. Seret diagram untuk bergeser dan gunakan **Ctrl + roda mouse** untuk zoom. **Simpan PNG** menyimpan seluruh diagram. **Jalankan ulang** memakai pengaturan eksekusi terakhir. Gunakan **Jalankan 3 Miner** untuk menerapkan pengaturan yang baru dipilih.
-
-6. Tabel **Bandingkan** dan setiap tab miner menampilkan pemeriksaan **Soundness** serta **Fitness, Precision, Generalization, dan Simplicity** dari fungsi evaluasi bawaan PM4Py. Nilai yang gagal dihitung ditampilkan sebagai `N/A`, bukan nol. Ringkasan juga mencatat versi PM4Py dan waktu discovery tiap miner.
-
-Alpha Miner membentuk model dari relasi langsung antaraktivitas. Heuristics Miner mempertimbangkan frekuensi dan kekuatan relasi. Inductive Miner memecah perilaku menjadi pola seperti urutan, pilihan, paralel, dan loop. [Dokumentasi API discovery PM4Py](https://processintelligence.solutions/app/pm4py/api/api/pm4py.discovery.html)
-
-Protokol baseline Sepsis dan pemetaan fungsi evaluasi tersedia di [dokumentasi Tahap 2](docs/tahap2.md).
-
-Pada BPIC17 versi 1, cakupan **Otomatis** menggunakan **475.306 dari 1.202.267 event**, **31.509 case**, dan **24 aktivitas**. Dengan ambang awal, hasilnya sebagai berikut.
-
-| Miner | Place | Transisi berlabel | Transisi τ | Arc |
-|---|---:|---:|---:|---:|
-| Alpha | 25 | 24 | 0 | 87 |
-| Heuristics | 49 | 24 | 70 | 220 |
-| Inductive | 34 | 24 | 29 | 114 |
-
-Hasil lengkap 11.7 A–E, perbandingan dengan materi, dan contoh bukti ada di laporan. Mean 11.7 D dan E dikonfirmasi dengan hitung ulang langsung dari timestamp XES karena angkanya berbeda dari slide. [Laporan audit dan screenshot bukti](docs/test_report.md)
-
-## Pengujian
+## Pengujian dan pemecahan masalah
 
 ```powershell
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe -m tests.verify_bpic17 ".\data\BPI Challenge 2017.xes"
+.\.venv\Scripts\python.exe -m tests.verify_bpic17 ".\cases\BPI Challenge 2017.xes"
+.\.venv\Scripts\python.exe -m tests.verify_sepsis ".\cases\Sepsis Cases - Event Log.xes" --artifacts ".\data\uji-sepsis"
+.\.venv\Scripts\python.exe -m tests.verify_studio_layout ".\cases\Sepsis Cases - Event Log.xes" ".\data\uji-studio"
 ```
 
-Audit mencatat **81 tes lulus**, termasuk alur Process Discovery, pilihan lifecycle, reset, dan ekspor PNG. Perintah kedua menjalankan alur GUI Tahap 1 pada BPIC17 asli, memeriksa delapan jawaban serta evidence, membaca kembali CSV, dan mengulang analisis. Sesuaikan path XES bila file disimpan di folder lain. Untuk menyimpan screenshot, tambahkan `--screenshots .\data\screenshots`. [Matriks pengujian Tahap 1](docs/test_matrix.md)
+- Jika berkas tidak muncul di pemilih, periksa ekstensi `.xes` atau `.xes.gz`. Arsip gzip dapat diimpor langsung tanpa mengganti ekstensi.
+- Jika tombol discovery belum aktif, pastikan impor selesai dan valid. Jalankan discovery lagi setelah mengubah algoritma, cakupan, atau parameter.
+- Jika diagram padat, gunakan **Perbesar** dan fokus aktivitas. Ekspor PNG dan SVG mencakup seluruh model meski area layar sedang diperbesar.
+- Hasil evaluasi berlaku untuk log dan model yang tercantum pada halaman. Kegagalan per metrik menghasilkan N/A beserta alasan.
+- Untuk menjalankan tes tanpa menampilkan jendela, gunakan `$env:QT_QPA_PLATFORM = "offscreen"`. Kembalikan pengaturan normal dengan `Remove-Item Env:QT_QPA_PLATFORM` sebelum demo.
 
 ## Struktur dan kontribusi
 
@@ -114,4 +95,4 @@ Audit mencatat **81 tes lulus**, termasuk alur Process Discovery, pilihan lifecy
 | Anggota 4 | Exercise 11.22, Case Explorer, dan matriks pengujian di `modules/exercise_1122.py`, `modules/case_explorer.py`, dan panel terkait |
 | Anggota 5 | Integrasi desktop di `main.py`, `gui/main_window.py`, `gui/app_state.py`, `gui/workers.py`, dan `gui/widgets/` |
 
-Panel berbagi satu log aktif melalui `AppState`. Impor, pengindeksan Case Explorer, analisis, dan ekspor berjalan di worker agar navigasi tetap bisa digunakan selama pemrosesan.
+`main.py` adalah entry point. `gui/` berisi navigasi, worker dan halaman, `modules/` berisi logika pemrosesan, `tests/` berisi pengujian dan langkah reproduksi, dan `docs/` berisi panduan serta bukti. Hasil dan dataset aktif diikat melalui `AppState`; impor valid berikutnya menginvalidasi hasil lama.

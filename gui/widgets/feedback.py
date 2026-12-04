@@ -53,13 +53,23 @@ class DatasetBar(QFrame):
         caption.setObjectName("datasetCaption")
         self.name_label = ElidedLabel()
         self.name_label.setObjectName("datasetName")
+        self.name_label.setMinimumWidth(108)
         self.counts_label = QLabel()
+        self.counts_label.setObjectName("datasetCounts")
+        self.status_label = QLabel()
+        self.status_label.setObjectName("datasetState")
+        self._compact = False
         layout.addWidget(caption)
         layout.addWidget(self.name_label, 1)
+        layout.addWidget(self.status_label)
         layout.addWidget(self.counts_label)
         self.set_dataset(None)
 
     def set_dataset(self, dataset: ActiveDataset | None) -> None:
+        self.status_label.setProperty("ready", dataset is not None)
+        self.status_label.setText("Tervalidasi" if dataset is not None else "")
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
         if dataset is None:
             self.name_label.set_message("Belum ada dataset")
             self.counts_label.clear()
@@ -71,7 +81,11 @@ class DatasetBar(QFrame):
         self.counts_label.setText(
             f"{metadata['case_count']:,} case  /  {metadata['event_count']:,} event"
         )
-        self.counts_label.show()
+        self.counts_label.setVisible(not self._compact)
+
+    def set_compact(self, compact: bool) -> None:
+        self._compact = compact
+        self.counts_label.setVisible(not compact and bool(self.counts_label.text()))
 
 
 class FeedbackBar(QStatusBar):

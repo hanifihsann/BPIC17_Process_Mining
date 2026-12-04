@@ -450,6 +450,8 @@ class MainWindowAnggota4IntegrationTests(unittest.TestCase):
         self.assertEqual(ce_page.evidence_jump.itemData(1), 3)
         ce_page.evidence_jump.setCurrentIndex(1)
         ce_page.evidence_jump.activated.emit(1)
+        self.assertIn("O_Accepted", ce_page._event_title.text())
+        self.assertIn("Timestamp", ce_page._event_attributes.toPlainText())
 
         # Search Case ID in Case Explorer + Reset
         ce_page.search_input.setText("App_Fail_Order")

@@ -7,12 +7,12 @@ overview calculation run in a QThread so the host GUI remains responsive.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal, Slot
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
     QAbstractItemView,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QStyle,
     QStyledItemDelegate,
@@ -56,8 +57,8 @@ class ActivityFrequencyDelegate(QStyledItemDelegate):
         bar_width = max(0, bounds.width() - 80) * (index.data(Qt.ItemDataRole.UserRole) or 0)
         painter.save()
         painter.setClipRect(bounds)
-        painter.fillRect(bounds.x(), bounds.center().y() - 4, round(bar_width), 8, QColor("#4f9691"))
-        painter.setPen(item.palette.highlightedText().color() if selected else QColor("#233e46"))
+        painter.fillRect(bounds.x(), bounds.center().y() - 4, round(bar_width), 8, item.palette.link().color())
+        painter.setPen(item.palette.highlightedText().color() if selected else item.palette.text().color())
         painter.drawText(bounds, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, count)
         painter.restore()
 
@@ -75,7 +76,12 @@ def _load_overview(
     if not validation["valid"]:
         return log, metadata, None
     report("Menghitung overview dan durasi case...")
-    return log, metadata, calculate_overview(log, metadata)
+    overview = calculate_overview(log, metadata)
+    counts = [0] * 5
+    for record in overview["case_durations"]:
+        counts[bisect_right((1, 7, 30, 90), record["duration_days"])] += 1
+    overview["duration_histogram"] = counts
+    return log, metadata, overview
 
 
 class ImportOverviewPage(QWidget):
@@ -104,6 +110,7 @@ class ImportOverviewPage(QWidget):
     status_changed = Signal(str)
     load_started = Signal(str)
     overview_requested = Signal()
+    discovery_requested = Signal()
     _progress = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -122,6 +129,7 @@ class ImportOverviewPage(QWidget):
     def _build_ui(self) -> None:
         self.setObjectName("importOverviewPage")
         self.setProperty("analysisWorkspace", True)
+        self.setAcceptDrops(True)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
 
@@ -132,9 +140,10 @@ class ImportOverviewPage(QWidget):
         root.addWidget(self.import_section, 1)
 
         file_box, file_layout = analysis_intro(
-            "Buka event log",
-            "Pilih file .xes untuk memeriksa Case ID, aktivitas, dan timestamp sebelum analisis.",
+            "Buka event log XES",
+            "Seret satu file .xes atau .xes.gz ke sini, atau buka pemilih file untuk memvalidasi dataset.",
         )
+        file_box.setObjectName("dropTarget")
         self.select_button = QPushButton("Pilih file XES")
         self.select_button.setObjectName("primaryAction")
         self.select_button.clicked.connect(self._choose_file)
@@ -156,8 +165,10 @@ class ImportOverviewPage(QWidget):
         validation_box, validation_layout = section("Validasi dataset")
         self.case_count_label = QLabel("-")
         self.event_count_label = QLabel("-")
+        self.activity_count_label = QLabel("-")
         validation_layout.addWidget(metric_strip((
             ("Case terbaca", self.case_count_label), ("Event terbaca", self.event_count_label),
+            ("Aktivitas unik", self.activity_count_label),
         )))
         self.case_id_label = QLabel("-")
         self.activity_label = QLabel("-")
@@ -196,13 +207,22 @@ class ImportOverviewPage(QWidget):
         overview_box, metrics = section()
         self.total_cases_label = QLabel("-")
         self.total_events_label = QLabel("-")
+        self.total_activities_label = QLabel("-")
         self.time_range_label = plain_label("—", "helpText")
         self.mean_cycle_label = QLabel("-")
         metrics.addWidget(metric_strip((
             ("Case", self.total_cases_label), ("Event", self.total_events_label),
+            ("Aktivitas unik", self.total_activities_label),
             ("Rata-rata cycle time", self.mean_cycle_label),
         )))
-        metrics.addWidget(self.time_range_label)
+        overview_actions = QHBoxLayout()
+        overview_actions.addWidget(self.time_range_label, 1)
+        self.discovery_button = QPushButton("Buka Process Discovery")
+        self.discovery_button.setObjectName("primaryAction")
+        self.discovery_button.setEnabled(False)
+        self.discovery_button.clicked.connect(self.discovery_requested.emit)
+        overview_actions.addWidget(self.discovery_button)
+        metrics.addLayout(overview_actions)
         overview_layout.addWidget(overview_box)
 
         self.overview_tabs = QTabWidget()
@@ -230,6 +250,13 @@ class ImportOverviewPage(QWidget):
         self.case_table.setMinimumHeight(105)
         duration_layout.addWidget(self.case_table)
         self.overview_tabs.addTab(duration_box, "Durasi per case")
+        attrs, attrs_layout = section("Atribut dataset")
+        self.overview_attributes = QPlainTextEdit()
+        self.overview_attributes.setAccessibleName("Daftar atribut trace dan event")
+        self.overview_attributes.setReadOnly(True)
+        self.overview_attributes.setPlaceholderText("Impor event log untuk melihat pemetaan dan atribut.")
+        attrs_layout.addWidget(self.overview_attributes, 1)
+        self.overview_tabs.addTab(attrs, "Atribut XES")
         overview_layout.addWidget(self.overview_tabs, 1)
         self.show_section("import")
 
@@ -254,10 +281,27 @@ class ImportOverviewPage(QWidget):
             self,
             "Pilih file event log XES",
             "",
-            "XES files (*.xes);;All files (*)",
+            "Event log XES (*.xes *.xes.gz);;Semua file (*)",
         )
         if file_path:
             self.load_file(file_path)
+
+    def _dropped_path(self, event) -> str:
+        urls = event.mimeData().urls()
+        if self.import_section.isHidden() or not self.select_button.isEnabled() or len(urls) != 1:
+            return ""
+        path = urls[0].toLocalFile()
+        return path if path.casefold().endswith((".xes", ".xes.gz")) else ""
+
+    def dragEnterEvent(self, event) -> None:
+        if self._dropped_path(event):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        path = self._dropped_path(event)
+        if path:
+            event.acceptProposedAction()
+            self.load_file(path)
 
     def load_file(self, file_path: str) -> None:
         """Start a background import for ``file_path``."""
@@ -296,7 +340,8 @@ class ImportOverviewPage(QWidget):
         self.active_metadata = metadata
         self.active_overview = overview
         if self._pending_file_path is not None:
-            self.file_label.setText(self._pending_file_path)
+            self.file_label.setText(metadata["file_name"])
+            self.file_label.setToolTip(self._pending_file_path)
         self._pending_file_path = None
         self.case_search.clear()
         self._clear_results()
@@ -308,6 +353,7 @@ class ImportOverviewPage(QWidget):
 
         self.select_button.setEnabled(True)
         self.overview_button.setEnabled(True)
+        self.discovery_button.setEnabled(True)
         self.dataset_loaded.emit(log, metadata, overview)
 
     @Slot(object, object, object)
@@ -362,6 +408,8 @@ class ImportOverviewPage(QWidget):
     def _clear_results(self) -> None:
         self.case_count_label.setText("-")
         self.event_count_label.setText("-")
+        self.activity_count_label.setText("-")
+        self.total_activities_label.setText("-")
         self.total_cases_label.setText("-")
         self.total_events_label.setText("-")
         self.time_range_label.setText("-")
@@ -425,6 +473,11 @@ class ImportOverviewPage(QWidget):
         trace = ", ".join(metadata.get("available_trace_attributes", []))
         events = ", ".join(metadata.get("available_event_attributes", []))
         self.attributes_label.setText(f"Trace: {trace or '-'}\nEvent: {events or '-'}")
+        self.overview_attributes.setPlainText(
+            "PEMETAAN XES\nCase ID · trace concept:name\nAktivitas · event concept:name\n"
+            "Timestamp · event time:timestamp\n\n"
+            f"ATRIBUT TRACE\n{trace or '—'}\n\nATRIBUT EVENT\n{events or '—'}"
+        )
 
     @staticmethod
     def _required_status(name: str, issue_count: int, missing_attribute: bool) -> str:
@@ -448,6 +501,8 @@ class ImportOverviewPage(QWidget):
         )
 
         frequencies = overview.get("activity_frequency", {})
+        self.total_activities_label.setText(f"{len(frequencies):,}")
+        self.activity_count_label.setText(f"{len(frequencies):,}")
         self.activity_table.setRowCount(len(frequencies))
         peak = max(frequencies.values(), default=1) or 1
         for row, (activity, count) in enumerate(sorted(frequencies.items(), key=lambda pair: -pair[1])):

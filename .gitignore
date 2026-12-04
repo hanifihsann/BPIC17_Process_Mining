@@ -1,6 +1,9 @@
 ﻿.venv/
 venv/
 data/
+cases/
+*.xes
+*.xes.gz
 __pycache__/
 *.py[cod]
 .pytest_cache/

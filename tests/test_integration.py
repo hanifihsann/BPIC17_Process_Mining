@@ -10,7 +10,8 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from PySide6.QtCore import QEventLoop, QThread, QTimer, Qt
+from PySide6.QtCore import QEventLoop, QMimeData, QPointF, QThread, QTimer, Qt, QUrl
+from PySide6.QtGui import QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QVBoxLayout, QWidget
 
@@ -62,14 +63,16 @@ class ShellTests(unittest.TestCase):
         poll.stop()
         self.assertTrue(predicate(), "Qt did not reach the expected state")
 
-    def xes_file(self, name="synthetic", case_id="Test_1", *, timestamp=True):
+    def xes_file(self, name="synthetic", case_id="Test_1", *, timestamp=True, activities=("Test event",)):
         path = Path(self.temp_dir.name) / f"{name}.xes"
         date = '<date key="time:timestamp" value="2026-01-01T00:00:00.000+00:00"/>' if timestamp else ""
+        events = "".join(
+            f'<event><string key="concept:name" value="{activity}"/>{date}</event>' for activity in activities
+        )
         path.write_text(
             '<log xes.version="1.0" xmlns="http://www.xes-standard.org/">'
             f'<trace><string key="concept:name" value="{case_id}"/>'
-            '<event><string key="concept:name" value="Test event"/>'
-            f'{date}</event></trace></log>',
+            f'{events}</trace></log>',
             encoding="utf-8",
         )
         return path
@@ -106,9 +109,9 @@ class ShellTests(unittest.TestCase):
 
     def test_navigation_placeholder_and_about(self):
         self.assertTrue(self.window.isVisible())
-        for row, (key, title) in enumerate(PAGES.items()):
+        for key, title in PAGES.items():
             with self.subTest(key=key):
-                self.window.navigation.setCurrentRow(row)
+                self.window.navigate(key)
                 self.assertEqual(self.window.page_title.text(), title)
                 page = self.window.stack.currentWidget()
                 if key in FEATURES:
@@ -127,6 +130,60 @@ class ShellTests(unittest.TestCase):
         self.assertFalse(controls.run_button.isEnabled())
         self.assertFalse(self.window.run_task(PAGE, "Uji", lambda _: None))
         self.assertIn("Impor dataset XES", self.window.feedback.message_label.toolTip())
+
+    def test_studio_workspace_remembers_tab_and_accepts_local_xes_drop(self):
+        rail = self.window.rail.buttons
+        rail["data"].click()
+        self.assertEqual(self.window.page_title.text(), "Import Dataset")
+        self.window.navigation.setCurrentIndex(1)
+        self.assertEqual(self.window.page_title.text(), "Overview")
+        rail["home"].click()
+        rail["data"].click()
+        self.assertEqual(self.window.page_title.text(), "Overview")
+        self.window.navigation.setCurrentIndex(0)
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.xes_file()))])
+        drop = QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime,
+                          Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        self.window.import_page.dropEvent(drop)
+        self.assertTrue(drop.isAccepted())
+        self.wait_for(lambda: not self.window.busy)
+        self.assertEqual(self.window.state.dataset.overview["duration_histogram"], [1, 0, 0, 0, 0])
+        self.assertIn("Aktivitas", self.window.import_page.overview_attributes.toPlainText())
+
+    def test_sidebar_adapts_and_supports_keyboard_selection(self):
+        rail = self.window.rail
+        self.window.resize(1366, 768)
+        QTest.qWait(1)
+        self.assertEqual(rail.buttons["data"].text(), "Event log")
+        self.assertTrue(rail.buttons["home"].isChecked())
+        margins = rail.layout().contentsMargins()
+        row_width = rail.width() - margins.left() - margins.right()
+        self.assertTrue(all(button.width() == row_width for button in rail.buttons.values()))
+
+        rail.buttons["home"].setFocus()
+        QTest.keyClick(rail.buttons["home"], Qt.Key.Key_Down)
+        self.assertTrue(rail.buttons["data"].hasFocus())
+        QTest.keyClick(rail.buttons["data"], Qt.Key.Key_Return)
+        self.assertTrue(rail.buttons["data"].isChecked())
+        self.assertEqual(self.window.page_title.text(), "Import Dataset")
+
+        rail.toggle.click()
+        self.assertEqual(rail.buttons["data"].text(), "Data")
+        rail.toggle.click()
+        self.assertEqual(rail.buttons["data"].text(), "Event log")
+        self.window.resize(780, 540)
+        QTest.qWait(1)
+        self.assertEqual(rail.buttons["data"].text(), "Data")
+        self.assertFalse(rail.toggle.isEnabled())
+        self.assertTrue(rail.toggle.isHidden())
+        self.assertTrue(rail.buttons["data"].isChecked())
+
+        self.window.resize(1366, 768)
+        QTest.qWait(1)
+        self.assertEqual(rail.buttons["data"].text(), "Event log")
+        self.window.navigate("about")
+        self.assertFalse(any(button.isChecked() for button in rail.buttons.values()))
 
     def test_import_publishes_same_log_and_overview(self):
         path = self.xes_file()
@@ -279,7 +336,9 @@ class ShellTests(unittest.TestCase):
         from main import setup_feature_pages
 
         setup_feature_pages(self.window)
-        self.import_dataset(self.xes_file())
+        self.import_dataset(self.xes_file(activities=(
+            "O_Cancelled", "O_Accepted", "O_Refused", "W_Assess potential fraud",
+        )))
         pages = self.window._page_widgets
         for key in ("exercise_117", "exercise_115_118", "exercise_1122"):
             page = pages[key]

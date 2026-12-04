@@ -381,8 +381,9 @@ def load_xes(file_path: str | Path) -> tuple[EventLog, dict[str, Any]]:
         raise FileNotFoundError(f"File XES tidak ditemukan: {path}")
     if not path.is_file():
         raise ValueError(f"Path bukan file: {path}")
-    if path.suffix.lower() != ".xes":
-        raise ValueError(f"File harus memiliki ekstensi .xes: {path.name}")
+    extension = ".xes.gz" if path.name.casefold().endswith(".xes.gz") else path.suffix.lower()
+    if extension not in {".xes", ".xes.gz"}:
+        raise ValueError(f"File harus memiliki ekstensi .xes atau .xes.gz: {path.name}")
 
     try:
         log = pm4py.read_xes(
@@ -401,7 +402,7 @@ def load_xes(file_path: str | Path) -> tuple[EventLog, dict[str, Any]]:
     metadata = {
         "file_path": str(path.resolve()),
         "file_name": path.name,
-        "extension": path.suffix.lower(),
+        "extension": extension,
         "case_count": validation["case_count"],
         "event_count": validation["event_count"],
         "available_trace_attributes": validation["available_trace_attributes"],
