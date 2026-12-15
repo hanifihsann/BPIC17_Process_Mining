@@ -13,7 +13,7 @@ from gui.pages.process_discovery_page import PAGE_KEY, QUALITY_KEY, model_contex
 from gui.styles import LIGHT, Theme
 from gui.widgets.workbench import plain_label, section
 from modules.export_csv import export_model_evaluation
-from modules.process_discovery import METRICS, SOUNDNESS_TIMEOUT_SECONDS, ModelEvaluation, evaluate_model
+from modules.process_discovery import METRICS, SOUNDNESS_LABELS, SOUNDNESS_TIMEOUT_SECONDS, ModelEvaluation, evaluate_model
 
 
 class ScoreTrack(QWidget):
@@ -170,7 +170,7 @@ class ModelQualityPage(QScrollArea):
         self.context_label.setText(model_context(model) if model else "")
         self.context_label.setVisible(model is not None)
         self.status_label.setText(
-            "Petri net siap. Jalankan soundness dan keempat metrik untuk model ini."
+            "Soundness dan metrik belum dievaluasi untuk model ini."
             if model else "Jalankan discovery pada dataset aktif sebelum mengevaluasi kualitas."
         )
         self.run_button.setVisible(model is not None)
@@ -184,7 +184,7 @@ class ModelQualityPage(QScrollArea):
     def _render_metrics(self, result: ModelEvaluation) -> None:
         soundness = result.metrics["soundness"]
         status = soundness["status"]
-        self.soundness_label.setText(status)
+        self.soundness_label.setText(SOUNDNESS_LABELS[soundness["outcome"]])
         self.soundness_label.setProperty("status", status)
         self.soundness_label.style().unpolish(self.soundness_label)
         self.soundness_label.style().polish(self.soundness_label)
@@ -200,7 +200,10 @@ class ModelQualityPage(QScrollArea):
             value.setText(f"{metric['value']:.6f}" if metric["status"] == "OK" else "N/A")
             detail.setText("Dihitung oleh PM4Py" if metric["status"] == "OK" else metric["error"])
             track.set_value(metric["value"] if metric["status"] == "OK" else None)
-        self.status_label.setText(f"Evaluasi selesai dalam {result.duration_seconds:.2f} detik.")
+        self.status_label.setText(f"{result.completion_label} · {result.duration_seconds:.2f} detik.")
+        precision = self.metric_labels["precision"][1]
+        if result.metrics["precision"]["status"] == "OK":
+            precision.setText("Diestimasi dari prefiks yang dapat direplay. Tafsirkan bersama fitness dan soundness.")
 
     @Slot(bool)
     def _toggle_diagnostics(self, checked: bool) -> None:

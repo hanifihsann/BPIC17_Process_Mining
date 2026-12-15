@@ -6,6 +6,7 @@ does not load an XES file or mutate the supplied log.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -108,6 +109,10 @@ def _finalize_result(
 
     durations = result["case_durations"]
     result["cycle_time_case_count"] = len(durations)
+    counts = [0] * 5
+    for row in durations:
+        counts[bisect_right((1, 7, 30, 90), row["duration_days"])] += 1
+    result["duration_histogram"] = counts
     if durations:
         result["mean_cycle_time_days"] = sum(
             row["duration_days"] for row in durations

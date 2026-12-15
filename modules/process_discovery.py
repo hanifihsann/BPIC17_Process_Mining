@@ -26,6 +26,9 @@ METRICS = {
     "generalization": ("Generalization", "Indikasi dukungan perilaku model dari frekuensi replay, tanpa menguji log terpisah."),
     "simplicity": ("Simplicity", "Kesederhanaan struktur Petri net menurut derajat arc."),
 }
+SOUNDNESS_LABELS = {
+    "SOUND": "Sound", "NOT_SOUND": "Not Sound", "TIMEOUT": "N/A · Timeout", "ERROR": "N/A · Error",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +53,15 @@ class ModelEvaluation:
     model: DiscoveredModel
     metrics: dict[str, Any]
     duration_seconds: float
+
+    @property
+    def completion_label(self) -> str:
+        available = sum(metric["value"] is not None for metric in self.metrics.values())
+        if available == len(self.metrics):
+            return "Evaluasi selesai"
+        if available:
+            return "Evaluasi selesai sebagian"
+        return "Evaluasi gagal"
 
 
 def _is_complete(event: Event) -> bool:
@@ -85,7 +97,9 @@ def _project_log(log: EventLog, scope: str, case_limit: int) -> tuple[EventLog, 
     return projected, activities, complete_only
 
 
-def prepare_log(log: EventLog, event_scope: str, source_name: str = "", case_limit: int = 0) -> PreparedLog:
+def prepare_log(
+    log: EventLog, event_scope: str, source_name: str = "", case_limit: int = 0, *, working_filters: tuple[str, ...] = (),
+) -> PreparedLog:
     if not isinstance(log, EventLog):
         raise TypeError("Process Discovery memerlukan EventLog PM4Py dari impor XES.")
     if event_scope not in EVENT_SCOPES:
@@ -103,6 +117,7 @@ def prepare_log(log: EventLog, event_scope: str, source_name: str = "", case_lim
         "lifecycle_filtered": complete_only,
         "event_scope": event_scope,
         "case_limit": case_limit,
+        "working_filters": working_filters,
         "pm4py_version": pm4py.__version__,
     })
 
@@ -135,6 +150,8 @@ def evaluate_model(
     soundness_timeout: float = SOUNDNESS_TIMEOUT_SECONDS,
 ) -> ModelEvaluation:
     """Evaluate the exact model and projected log used in discovery."""
+    if not isfinite(soundness_timeout) or soundness_timeout <= 0:
+        raise ValueError("Batas waktu soundness harus berupa durasi positif dan finite.")
     started = perf_counter()
     metrics = _evaluate_model(
         model.prepared.log, model.net, model.initial, model.final, progress,
@@ -167,16 +184,18 @@ def _soundness_result(net: PetriNet, initial: Marking, final: Marking) -> dict[s
             details = "\n".join(map(str, details))
         return {
             "status": "Sound" if sound else "Not Sound",
+            "outcome": "SOUND" if sound else "NOT_SOUND",
             "value": sound,
             "diagnostics": str(details) if details else None,
             "error": None,
         }
     except Exception as error:
         LOGGER.exception("Soundness gagal diperiksa")
-        return {
-            "status": "N/A", "value": None, "diagnostics": None,
-            "error": str(error).strip() or type(error).__name__,
-        }
+        return _unavailable_soundness("ERROR", str(error).strip() or type(error).__name__)
+
+
+def _unavailable_soundness(outcome: str, message: str) -> dict[str, Any]:
+    return {"status": "N/A", "outcome": outcome, "value": None, "diagnostics": None, "error": message}
 
 
 def _send_soundness(connection, net: PetriNet, initial: Marking, final: Marking) -> None:
@@ -194,10 +213,13 @@ def _bounded_soundness(net: PetriNet, initial: Marking, final: Marking, timeout:
         sender.close()
         if receiver.poll(timeout):
             return receiver.recv()
-        message = f"Pemeriksaan PM4Py melewati batas {timeout:g} detik. Status model belum ditentukan."
+        return _unavailable_soundness(
+            "TIMEOUT", f"Pemeriksaan PM4Py melewati batas {timeout:g} detik. Status model belum ditentukan.",
+        )
     except (OSError, EOFError, RuntimeError) as error:
         LOGGER.exception("Proses soundness tidak dapat mengirim hasil")
         message = str(error).strip() or "Proses pemeriksaan berhenti sebelum menghasilkan status."
+        return _unavailable_soundness("ERROR", message)
     finally:
         receiver.close()
         sender.close()
@@ -207,20 +229,16 @@ def _bounded_soundness(net: PetriNet, initial: Marking, final: Marking, timeout:
                 process.terminate()
                 process.join()
         process.close()
-    return {"status": "N/A", "value": None, "diagnostics": None, "error": message}
 
 
 def _evaluate_model(
     log: EventLog, net: PetriNet, initial: Marking, final: Marking, progress: Callable[[str], None] | None = None,
-    *, soundness_timeout: float | None = None,
+    *, soundness_timeout: float,
 ) -> dict[str, Any]:
     """Evaluate one Petri net using PM4Py's built-in correctness/quality APIs."""
     if progress:
         progress("Memeriksa soundness…")
-    evaluation = {"soundness": (
-        _soundness_result(net, initial, final) if soundness_timeout is None
-        else _bounded_soundness(net, initial, final, soundness_timeout)
-    )}
+    evaluation = {"soundness": _bounded_soundness(net, initial, final, soundness_timeout)}
     metric_calls = {
         "fitness": lambda: pm4py.fitness_token_based_replay(log, net, initial, final)["log_fitness"],
         "precision": lambda: pm4py.precision_token_based_replay(log, net, initial, final),
@@ -298,9 +316,11 @@ def discover_process_models(
             progress(index, f"Menjalankan {name}…")
         try:
             model = discover_model(prepared, name, dependency_threshold=dependency_threshold, noise_threshold=noise_threshold)
-            started = perf_counter()
-            evaluation = _evaluate_model(prepared.log, model.net, model.initial, model.final)
-            models[name] = {**model.diagram, "evaluation": evaluation, "evaluation_duration_seconds": perf_counter() - started}
+            evaluation = evaluate_model(model)
+            models[name] = {
+                **model.diagram, "evaluation": evaluation.metrics,
+                "evaluation_duration_seconds": evaluation.duration_seconds,
+            }
         except Exception as error:
             LOGGER.exception("%s gagal", name)
             errors[name] = str(error).strip() or type(error).__name__

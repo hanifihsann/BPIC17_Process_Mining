@@ -14,7 +14,7 @@ from gui.app_state import ActiveDataset
 from gui.widgets.inspector import InspectorSplitter
 from gui.widgets.petri_net_view import PetriNetView, layout_petri_net, write_png, write_svg
 from gui.widgets.workbench import plain_label, section
-from modules.process_discovery import DiscoveredModel, MINERS, discover_model, prepare_log
+from modules.process_discovery import DiscoveredModel, MINERS, SOUNDNESS_LABELS, discover_model, prepare_log
 
 
 PAGE_KEY = "process_discovery"
@@ -34,8 +34,9 @@ def model_scope(model: DiscoveredModel) -> str:
         and metadata["event_count"] == metadata["source_event_count"]
     )
     if 0 < metadata["case_limit"] < metadata["source_case_count"]:
-        return f"{scope} · Subset {metadata['case_limit']:,} case pertama"
-    return f"{scope} · Log lengkap" if full else f"{scope} · Log terfilter"
+        working_view = " dari log terfilter" if metadata.get("working_filters") else ""
+        return f"{scope} · Subset {metadata['case_limit']:,} case pertama{working_view}"
+    return f"{scope} · Log lengkap" if full and not metadata.get("working_filters") else f"{scope} · Log terfilter"
 
 
 def model_parameters(model: DiscoveredModel) -> str:
@@ -363,6 +364,7 @@ class ProcessDiscoveryPage(QWidget):
             same_projection = cached and (cached.metadata["event_scope"], cached.metadata["case_limit"]) == (scope, limit)
             prepared = cached if dataset is active and same_projection else prepare_log(
                 dataset.log, scope, dataset.metadata["file_name"], limit,
+                working_filters=tuple(rule.label for rule in dataset.metadata.get("filter_rules", ())),
             )
             self.progress_changed.emit(f"Menjalankan {name}…")
             model = discover_model(prepared, name, **thresholds)
@@ -398,8 +400,10 @@ class ProcessDiscoveryPage(QWidget):
         if key == QUALITY_KEY:
             evaluation = self.host.state.result(QUALITY_KEY)
             self.evaluate_button.setText("Lihat kualitas model" if evaluation else "Evaluasi model")
-            status = evaluation.metrics["soundness"]["status"] if evaluation else None
-            self._evaluation_status.setText(f"Evaluasi selesai · {status}" if status else "Evaluasi belum dijalankan")
+            status = SOUNDNESS_LABELS[evaluation.metrics["soundness"]["outcome"]] if evaluation else None
+            self._evaluation_status.setText(
+                f"{evaluation.completion_label} · {status}" if evaluation else "Evaluasi belum dijalankan"
+            )
             return
         if key != PAGE_KEY:
             return

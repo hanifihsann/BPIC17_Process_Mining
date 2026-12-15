@@ -67,7 +67,9 @@ class DatasetBar(QFrame):
 
     def set_dataset(self, dataset: ActiveDataset | None) -> None:
         self.status_label.setProperty("ready", dataset is not None)
-        self.status_label.setText("Tervalidasi" if dataset is not None else "")
+        self.status_label.setText("Terfilter" if dataset and dataset.metadata.get("filter_rules") else (
+            "Tervalidasi" if dataset is not None else ""
+        ))
         self.status_label.style().unpolish(self.status_label)
         self.status_label.style().polish(self.status_label)
         if dataset is None:

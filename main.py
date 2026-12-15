@@ -18,6 +18,8 @@ def setup_feature_pages(window: MainWindow) -> None:
     from gui.pages.exercise_115_118_page import Exercise115118Page
     from gui.pages.process_discovery_page import ProcessDiscoveryPage
     from gui.pages.model_quality_page import ModelQualityPage
+    from gui.pages.log_explorer_page import LogExplorerPage
+    from gui.pages.log_filters_page import LogFiltersPage
     from modules import exercise_117, exercise_115_118, exercise_1122
 
     window.register_preset("exercise_117", (
@@ -59,6 +61,9 @@ def setup_feature_pages(window: MainWindow) -> None:
 
     ex117_page.open_case_requested.connect(open_in_ce)
     ex115118_page.open_case_requested.connect(open_in_ce)
+    filters = LogFiltersPage(window, open_in_ce)
+    window.install_page("log_filters", filters)
+    window.install_page("log_explorer", LogExplorerPage(window, filters, open_in_ce))
 
 
 def main() -> int:

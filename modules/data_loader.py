@@ -83,6 +83,8 @@ def _is_valid_timestamp(value: Any) -> bool:
     # already parsed, so avoid reparsing every event in a large log.
     if isinstance(value, (datetime, date, pd.Timestamp)):
         return True
+    if not isinstance(value, str):
+        return False
 
     try:
         parsed = pd.to_datetime(value, errors="coerce")
@@ -104,6 +106,7 @@ def _validate_event_log(log: EventLog) -> dict[str, Any]:
     duplicate_ids = 0
     missing_case_ids = 0
     missing_activity = 0
+    invalid_activity = 0
     missing_timestamp = 0
     invalid_timestamp = 0
 
@@ -120,8 +123,11 @@ def _validate_event_log(log: EventLog) -> dict[str, Any]:
         for event in trace:
             result["event_count"] += 1
             event_attributes.update(str(key) for key in event.keys())
-            if _is_missing(event.get("concept:name")):
+            activity = event.get("concept:name")
+            if _is_missing(activity):
                 missing_activity += 1
+            elif not isinstance(activity, str):
+                invalid_activity += 1
             if _is_missing(event.get("time:timestamp")):
                 missing_timestamp += 1
             elif not _is_valid_timestamp(event.get("time:timestamp")):
@@ -135,6 +141,7 @@ def _validate_event_log(log: EventLog) -> dict[str, Any]:
         "time:timestamp": missing_timestamp,
     }
     result["invalid_value_counts"]["time:timestamp"] = invalid_timestamp
+    result["invalid_value_counts"]["concept:name"] = invalid_activity
     result["missing_required_attributes"]["trace"] = [
         name
         for name in REQUIRED_TRACE_ATTRIBUTES
@@ -162,6 +169,8 @@ def _validate_event_log(log: EventLog) -> dict[str, Any]:
         result["errors"].append(
             f"{missing_activity} event tidak memiliki activity 'concept:name'."
         )
+    if invalid_activity:
+        result["errors"].append(f"{invalid_activity} event memiliki nama aktivitas 'concept:name' yang bukan teks.")
     if missing_timestamp:
         result["errors"].append(
             f"{missing_timestamp} event tidak memiliki timestamp 'time:timestamp'."
@@ -388,7 +397,10 @@ def load_xes(file_path: str | Path) -> tuple[EventLog, dict[str, Any]]:
     try:
         log = pm4py.read_xes(
             str(path),
+            variant="iterparse",
             return_legacy_log_object=True,
+            timestamp_sort=False,
+            show_progress_bar=False,
         )
     except Exception as error:
         raise RuntimeError(f"Gagal membaca file XES '{path}': {error}") from error

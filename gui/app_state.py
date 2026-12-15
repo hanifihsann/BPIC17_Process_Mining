@@ -23,6 +23,7 @@ class AppState(QObject):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
+        self._source_dataset: ActiveDataset | None = None
         self._dataset: ActiveDataset | None = None
         self._results: dict[str, Any] = {}
 
@@ -30,8 +31,19 @@ class AppState(QObject):
     def dataset(self) -> ActiveDataset | None:
         return self._dataset
 
+    @property
+    def source_dataset(self) -> ActiveDataset | None:
+        return self._source_dataset
+
     def activate(self, dataset: ActiveDataset) -> None:
-        """Replace the dataset and invalidate its previous results together."""
+        """Register a new import and make the full source log active."""
+        self._source_dataset = dataset
+        self.set_working_view(dataset)
+
+    def set_working_view(self, dataset: ActiveDataset) -> None:
+        """Switch to a filtered or full view of the current import."""
+        if dataset is self._dataset:
+            return
         previous_pages = tuple(self._results)
         self._results.clear()
         self._dataset = dataset

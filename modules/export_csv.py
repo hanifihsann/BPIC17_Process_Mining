@@ -60,7 +60,7 @@ def _summary_rows(results: dict[str, Any]) -> list[list[Any]]:
             valid_count,
             total_cases,
             100.0 * valid_count / total_cases if total_cases else 0.0,
-            f"{mean_b:.4f}" if isinstance(mean_b, (int, float)) else str(mean_b),
+            f"{mean_b:.4f}" if valid_count else "N/A",
         ])
 
         # 11.7 C, D, E
@@ -68,7 +68,9 @@ def _summary_rows(results: dict[str, Any]) -> list[list[Any]]:
             sub = results.get(key, {})
             if sub:
                 mean_val = sub.get("mean_cycle_time_days", 0.0)
-                mean_str = f"{mean_val:.4f}" if isinstance(mean_val, (int, float)) else str(mean_val)
+                mean_str = (
+                    f"{mean_val:.4f}" if sub.get("valid_duration_cases", sub.get("count", 0)) else "N/A"
+                )
                 pct_val = sub.get("percentage", 0.0)
                 pct_str = f"{pct_val:.2f}%" if isinstance(pct_val, (int, float)) else str(pct_val)
                 rows.append([
@@ -138,7 +140,8 @@ def export_model_evaluation(result: ModelEvaluation, filepath: str | Path) -> Pa
     header = (
         "Dataset", "Miner", "PM4Py", "Parameter discovery", "Cakupan", "Filter complete", "Batas case",
         "Case sumber", "Event sumber", "Case digunakan", "Event digunakan", "Aktivitas",
-        "Discovery (detik)", "Evaluasi (detik)", "Metrik", "Status", "Nilai", "Alasan atau diagnostik",
+        "Discovery (detik)", "Evaluasi (detik)", "Metrik", "Status", "Nilai", "Alasan atau diagnostik", "Outcome",
+        "Filter dataset",
     )
     provenance = (
         meta["source_name"], model.name, meta["pm4py_version"],
@@ -148,7 +151,9 @@ def export_model_evaluation(result: ModelEvaluation, filepath: str | Path) -> Pa
         meta["event_count"], meta["activity_count"], model.diagram["duration_seconds"], result.duration_seconds,
     )
     rows = (
-        (*provenance, name, metric["status"], metric["value"], metric.get("error") or metric.get("diagnostics"))
+        (*provenance, name, metric["status"], metric["value"],
+         metric.get("error") or metric.get("diagnostics"), metric.get("outcome", metric["status"]),
+         " | ".join(meta.get("working_filters", ())))
         for name, metric in result.metrics.items()
     )
     return _write_csv(filepath, header, rows)
