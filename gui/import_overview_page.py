@@ -7,7 +7,6 @@ overview calculation run in a QThread so the host GUI remains responsive.
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -77,10 +76,6 @@ def _load_overview(
         return log, metadata, None
     report("Menghitung overview dan durasi case...")
     overview = calculate_overview(log, metadata)
-    counts = [0] * 5
-    for record in overview["case_durations"]:
-        counts[bisect_right((1, 7, 30, 90), record["duration_days"])] += 1
-    overview["duration_histogram"] = counts
     return log, metadata, overview
 
 
@@ -348,6 +343,7 @@ class ImportOverviewPage(QWidget):
         self._render_validation(metadata)
 
         self._render_overview(overview)
+        self.activity_count_label.setText(f"{len(overview.get('activity_frequency', {})):,}")
         self._set_status("Import, validasi, dan overview selesai.")
         self._append_messages(overview.get("errors", []))
 
@@ -488,6 +484,7 @@ class ImportOverviewPage(QWidget):
         return "Valid"
 
     def _render_overview(self, overview: dict[str, Any]) -> None:
+        self._shown_overview = overview
         self.total_cases_label.setText(f"{overview['case_count']:,}")
         self.total_events_label.setText(f"{overview['event_count']:,}")
 
@@ -502,7 +499,6 @@ class ImportOverviewPage(QWidget):
 
         frequencies = overview.get("activity_frequency", {})
         self.total_activities_label.setText(f"{len(frequencies):,}")
-        self.activity_count_label.setText(f"{len(frequencies):,}")
         self.activity_table.setRowCount(len(frequencies))
         peak = max(frequencies.values(), default=1) or 1
         for row, (activity, count) in enumerate(sorted(frequencies.items(), key=lambda pair: -pair[1])):
@@ -519,6 +515,11 @@ class ImportOverviewPage(QWidget):
             for record in overview["case_durations"]
         ]
         self._filter_case_table(self.case_search.text())
+
+    def show_working_overview(self, overview: dict[str, Any]) -> None:
+        """Render statistics for the same trace selection used by the other pages."""
+        if "case_durations" in overview and overview is not getattr(self, "_shown_overview", None):
+            self._render_overview(overview)
 
     def _filter_case_table(self, text: str) -> None:
         query = text.casefold().strip()

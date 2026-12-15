@@ -9,7 +9,7 @@ from gui.styles import RAIL_ACCENT, RAIL_ACTIVE, RAIL_HOVER, RAIL_TEXT
 
 _LABELS = {
     "home": ("Dashboard", "Ringkasan dan grafik dataset aktif"),
-    "data": ("Event log", "Impor, Overview, dan Case Explorer"),
+    "data": ("Event log", "Impor, statistik, case, peta, varian, dan filter"),
     "process": ("Analisis proses", "Process Discovery dan Model Quality"),
     "preset": ("Latihan BPIC17", "Exercise 11.7, 11.15, 11.18, dan 11.22"),
     "export": ("Ekspor hasil", "Ringkasan, daftar case, dan diagram"),

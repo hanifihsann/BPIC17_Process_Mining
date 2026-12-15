@@ -450,10 +450,11 @@ class Exercise117Page(QWidget):
         sub_d = result.get("11.7_d", {})
         sub_e = result.get("11.7_e", {})
 
-        mean_b = sub_b.get("mean_cycle_time_days", 0.0)
-        mean_c = sub_c.get("mean_cycle_time_days", 0.0)
-        mean_d = sub_d.get("mean_cycle_time_days", 0.0)
-        mean_e = sub_e.get("mean_cycle_time_days", 0.0)
+        mean_b, mean_c, mean_d, mean_e = (
+            f"{sub['mean_cycle_time_days']:.4f}"
+            if sub.get("valid_duration_cases", sub.get("count", 0)) else "N/A"
+            for sub in (sub_b, sub_c, sub_d, sub_e)
+        )
 
         summary_rows = [
             (
@@ -473,7 +474,7 @@ class Exercise117Page(QWidget):
                 str(total_cases),
                 f"{sub_b.get('valid_duration_cases', total_cases) / total_cases:.2%}"
                 if total_cases else "0.00%",
-                f"{mean_b:.4f}",
+                mean_b,
             ),
             (
                 "11.7 C",
@@ -482,7 +483,7 @@ class Exercise117Page(QWidget):
                 str(sub_c.get("count", 0)),
                 str(total_cases),
                 f"{sub_c.get('percentage', 0.0):.2f}%",
-                f"{mean_c:.4f}",
+                mean_c,
             ),
             (
                 "11.7 D",
@@ -491,7 +492,7 @@ class Exercise117Page(QWidget):
                 str(sub_d.get("count", 0)),
                 str(total_cases),
                 f"{sub_d.get('percentage', 0.0):.2f}%",
-                f"{mean_d:.4f}",
+                mean_d,
             ),
             (
                 "11.7 E",
@@ -500,7 +501,7 @@ class Exercise117Page(QWidget):
                 str(sub_e.get("count", 0)),
                 str(total_cases),
                 f"{sub_e.get('percentage', 0.0):.2f}%",
-                f"{mean_e:.4f}",
+                mean_e,
             ),
         ]
 

@@ -1,13 +1,13 @@
 # Process Intelligence Studio
 
-Aplikasi desktop **process mining** berbasis Python, PySide6, dan PM4Py. Dengan memuat event log XES, pengguna dapat melihat aktivitas yang tercatat, menelusuri riwayat suatu case, membangun model proses, dan mengevaluasi kualitasnya dalam satu aplikasi.
+Aplikasi desktop **process mining general-purpose** berbasis Python, PySide6, dan PM4Py. Impor event log XES untuk melihat peta proses, menelusuri varian dan case, memfilter log, lalu membangun dan mengevaluasi Petri net dari cakupan yang dipilih.
 
 - **Tahap 1 · BPI Challenge 2017** menganalisis proses pengajuan pinjaman melalui latihan 11.7 A–E, 11.15, 11.18, dan 11.22. Hasil latihan bisa ditelusuri hingga event bukti dan diekspor ke CSV.
 - **Tahap 2 · Sepsis Cases Event Log** mereproduksi Exercise 11.10. Alpha Miner dan Inductive Miner menghasilkan Petri net, lalu PM4Py memeriksa soundness dan menghitung empat metrik kualitas.
 
-[Mulai di Windows](#mulai-di-windows) · [Panduan menu](#panduan-menu) · [Analisis BPIC17](#analisis-tahap-1--bpic17) · [Analisis Sepsis](#analisis-tahap-2--sepsis) · [Pembagian Tahap 2](#pembagian-tugas-tahap-2) · [Dokumentasi](#dokumentasi)
+[Mulai di Windows](#mulai-di-windows) · [Eksplorasi log umum](#eksplorasi-log-umum) · [Analisis BPIC17](#analisis-tahap-1--bpic17) · [Analisis Sepsis](#analisis-tahap-2--sepsis) · [Pembagian Tahap 2](#pembagian-tugas-tahap-2) · [Dokumentasi](#dokumentasi)
 
-[![Dashboard Studio dengan jumlah case, event, distribusi aktivitas, dan durasi Sepsis](docs/screenshots/sepsis_dashboard.png)](docs/screenshots/sepsis_dashboard.png)
+[![Dashboard Studio dengan jumlah case, event, distribusi aktivitas, dan durasi Sepsis](docs/screenshots/sepsis_workspace_dashboard.png)](docs/screenshots/sepsis_workspace_dashboard.png)
 
 ## Mulai di Windows
 
@@ -19,6 +19,7 @@ Pasang **Git** dan **Python 3.13**. Jalankan perintah berikut di PowerShell. Jik
 git clone https://github.com/hanifihsann/BPIC17_Process_Mining.git
 Set-Location .\BPIC17_Process_Mining
 py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade "pip>=26.2"
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
@@ -31,7 +32,7 @@ Simpan dataset di folder `cases` atau lokasi lain yang mudah dicari. Folder `cas
 | `BPI Challenge 2017.xes` | Latihan BPIC17 Tahap 1 | [BPI Challenge 2017 · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/bpi-challenge-2017) |
 | `Sepsis Cases - Event Log.xes` | Discovery dan evaluasi Exercise 11.10 | [Sepsis Cases · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/sepsis-cases-event-log) |
 
-XES lain bisa digunakan di **Dashboard, Overview, Case Explorer, Process Discovery, dan Model Quality**. Struktur yang diperlukan mencakup `concept:name` pada trace untuk **Case ID**, `concept:name` pada event untuk **aktivitas**, dan `time:timestamp` pada event untuk **waktu kejadian**. Atribut lifecycle dan resource bersifat opsional untuk fitur umum. Preset BPIC17 memeriksa keberadaan aktivitas yang disyaratkan oleh soal.
+XES dari proses apa pun bisa digunakan di **Dashboard, Overview, Case Explorer, Peta dan varian, Filter, Process Discovery, dan Model Quality**. Struktur yang diperlukan mencakup `concept:name` pada trace untuk **Case ID**, `concept:name` pada event untuk **aktivitas**, dan `time:timestamp` pada event untuk **waktu kejadian**. Atribut lifecycle dan resource bersifat opsional untuk fitur umum. Preset BPIC17 memeriksa keberadaan aktivitas yang disyaratkan oleh soal.
 
 ### 3. Jalankan dan impor
 
@@ -39,14 +40,14 @@ XES lain bisa digunakan di **Dashboard, Overview, Case Explorer, Process Discove
 .\.venv\Scripts\python.exe main.py
 ```
 
-Buka **Event log → Import Dataset → Pilih file XES**. Setelah validasi berhasil, klik **Buka Overview**. Angka pada header dan layar analisis mengikuti dataset yang aktif.
+Buka **Event log → Import Dataset → Pilih file XES**. Setelah validasi berhasil, klik **Buka Overview**. Halaman impor merangkum berkas sumber. Header dan halaman analisis mengikuti cakupan kerja aktif.
 
 ## Panduan menu
 
 | Sidebar | Yang bisa dilakukan |
 |---|---|
 | **Dashboard** · Home | Lihat jumlah case, event, aktivitas unik, rata-rata durasi, dan grafik dataset aktif. |
-| **Event log** · Data | Impor XES, baca atribut dan frekuensi di **Overview**, atau buka riwayat event di **Case Explorer**. |
+| **Event log** · Data | Impor XES, baca statistik dan atribut, telusuri case, lihat **Peta dan varian**, susun **Filter**, atau ekspor log aktif. |
 | **Analisis proses** · Proses | Jalankan **Process Discovery**, periksa Petri net, dan hitung metrik di **Model Quality**. |
 | **Latihan BPIC17** · BPIC17 | Jalankan tiga panel yang mencakup empat nomor exercise dan delapan butir jawaban. |
 | **Ekspor hasil** · Ekspor | Simpan ringkasan latihan dan daftar case beserta bukti. Ekspor model tersedia di **Process Discovery**, sedangkan hasil evaluasi tersedia di **Model Quality**. |
@@ -54,6 +55,21 @@ Buka **Event log → Import Dataset → Pilih file XES**. Setelah validasi berha
 Satu *case* mewakili satu instans proses, seperti satu pengajuan pinjaman atau satu jalur penanganan pasien. *Event* adalah kejadian dalam case, sedangkan *trace* adalah rangkaian event dalam satu case sesuai urutan aslinya.
 
 Gunakan `Ctrl+O` untuk memilih XES, `Ctrl+1` hingga `Ctrl+5` untuk berpindah workspace, atau `Ctrl+Shift+B` untuk mengganti mode sidebar saat ruang mencukupi.
+
+## Eksplorasi log umum
+
+1. Impor file lalu buka **Peta dan varian → Peta alur**. Panah menghubungkan dua event yang berturut-turut pada case yang sama. Pilih **Frekuensi** atau **Jeda rata-rata** untuk mengurutkan dan menebalkan jalur. Batas tampilan aktivitas dan jalur hanya mengatur kanvas.
+2. Pilih aktivitas atau jalur di peta untuk membuka rincian dan menambahkannya ke filter. Di tab **Varian**, cari urutan aktivitas, lihat jumlah dan cakupan case, lalu buka contoh case atau pilih **Filter varian ini**.
+3. Buka **Filter** untuk menggabungkan aturan aktivitas, titik awal/akhir, hubungan langsung atau berurutan, tanggal UTC, durasi, atribut event/trace, dan varian. Klik **Terapkan filter** untuk membuka tab **Case terpilih** yang memuat Case ID, jumlah event, dan durasi. Cari Case ID atau klik dua kali pada baris untuk melihat trace lengkap di **Case Explorer**. Semua aturan harus cocok dan setiap case terpilih membawa seluruh event aslinya.
+4. Gunakan **Cakupan kerja** untuk membandingkan jumlah case/event terhadap log sumber. **Discovery** dan **Model Quality** berikutnya memakai log aktif. **Ekspor XES aktif** menyimpan pilihan sebagai file baru. **Pulihkan log lengkap** mengembalikan cakupan sumber.
+
+Jeda adalah selisih timestamp dua event berturut-turut. Peta mengabaikan selisih negatif saat menghitung rata-rata jeda. Jika kombinasi aturan tidak memilih case berisi event, rapikan aturannya. Cakupan yang sedang aktif tertulis pada header.
+
+Peta alur dan filter mengambil referensi dari alur eksplorasi Disco. [Peta proses](https://fluxicon.com/book/read/mapview/) · [Filter](https://fluxicon.com/book/read/filtering/)
+
+[![Peta langsung diikuti pada Sepsis dengan jumlah event dan detail aktivitas](docs/screenshots/sepsis_flow_map.png)](docs/screenshots/sepsis_flow_map.png)
+
+[Filter pada Sepsis](docs/screenshots/sepsis_case_filters.png) · [Varian proses](docs/screenshots/sepsis_variants.png)
 
 ## Analisis Tahap 1 · BPIC17
 
@@ -80,7 +96,7 @@ Impor `Sepsis Cases - Event Log.xes` dan buka **Overview**. Dataset yang diuji b
 
 [![Overview Sepsis dengan 1.050 case, 15.214 event, 16 aktivitas unik, dan distribusi frekuensi](docs/screenshots/sepsis_overview.png)](docs/screenshots/sepsis_overview.png)
 
-Tetapkan **Cakupan event → Semua event** dan **Batas case → Log lengkap**. Pertahankan kedua pengaturan saat mengganti miner agar Alpha dan Inductive memakai case, event, serta urutan yang sama.
+Pulihkan log lengkap di **Filter** jika indikator dataset menunjukkan **Terfilter**. Di discovery, tetapkan **Cakupan event → Semua event** dan **Batas case → Log lengkap**. Pertahankan pengaturan saat mengganti miner agar Alpha dan Inductive memakai case, event, serta urutan yang sama.
 
 ### Jalankan discovery dan evaluasi
 
@@ -123,7 +139,7 @@ Pada Inductive, `N/A` berarti PM4Py belum menghasilkan putusan soundness dalam b
 
 ## Pengujian
 
-**90 tes otomatis lulus.** Verifikasi juga menjalankan alur GUI pada BPIC17 dan Sepsis, termasuk pemeriksaan event bukti, pergantian dataset, ekspor, dan reproduksi hasil model. [Audit Tahap 2](docs/audit_tahap2.md) · [Audit UI Studio](docs/studio_ui.md)
+**100 tes otomatis lulus.** Verifikasi mencakup filter yang mempertahankan trace asli, peta, varian, ekspor dan impor ulang XES, pergantian dataset, serta analisis BPIC17 dan Sepsis. Audit akademis mereproduksi sembilan konfigurasi discovery dan evaluasi Sepsis dengan pemanggilan PM4Py langsung. [Audit teknis dan akademis](docs/audit/AUDIT_REPORT.md)
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip check
@@ -152,7 +168,7 @@ Versi yang diuji adalah **Python 3.13**, **PySide6 6.11.3**, **PM4Py 2.7.23.13**
 |---|---|
 | `main.py` | Entry point aplikasi desktop |
 | `gui/` | Halaman, navigasi, state dataset aktif, viewer, dan worker |
-| `modules/` | Impor dan validasi XES, analisis BPIC17, discovery, evaluasi, dan ekspor |
+| `modules/` | Impor dan validasi XES, filter case, peta dan varian, analisis BPIC17, discovery, evaluasi, dan ekspor |
 | `tests/` | Pengujian otomatis dan skenario GUI untuk dataset asli |
 | `docs/` | Instruksi, catatan revisi, laporan eksperimen, audit, dan screenshot |
 | `requirements.txt` | Daftar dependency yang dipakai untuk instalasi |
@@ -166,6 +182,7 @@ Versi yang diuji adalah **Python 3.13**, **PySide6 6.11.3**, **PM4Py 2.7.23.13**
 | [Eksperimen Tahap 2](docs/tahap2.md) | Protokol, konfigurasi, hasil log penuh dan subset, serta cara reproduksi |
 | [Luaran teknis Tahap 2](docs/luaran_teknis_tahap2.md) | Daftar berkas dan langkah memeriksa konfigurasi, model, dan CSV |
 | [Audit Tahap 2](docs/audit_tahap2.md) dan [audit UI Studio](docs/studio_ui.md) | Implementasi F08–F12, alur GUI, dan hasil verifikasi |
+| [Audit teknis dan akademis](docs/audit/AUDIT_REPORT.md) | Matriks kepatuhan, verifikasi PM4Py independen, perbandingan CSV, performa, dan regresi |
 | [Laporan Tahap 1](docs/test_report.md) | Hasil pengujian analisis BPIC17 dan ekspor |
 
 ## Kontribusi pengembangan Tahap 1

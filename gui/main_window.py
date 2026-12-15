@@ -32,11 +32,14 @@ from gui.styles import DARK, LIGHT, SPACING, Theme, stylesheet
 from gui.widgets import DatasetBar, FeedbackBar, TaskControls
 from gui.widgets.studio_chrome import WorkspaceRail, studio_icon
 from gui.workers import TaskThread
+from modules.process_discovery import ModelEvaluation
 
 
 LOGGER = logging.getLogger(__name__)
 
 FEATURES = {
+    "log_filters": ("Filter", "Eksplorasi log"),
+    "log_explorer": ("Peta dan varian", "Eksplorasi log"),
     "process_discovery": ("Process Discovery", "Tahap 2"),
     "model_quality": ("Model Quality", "Tahap 2"),
     "exercise_117": ("Exercise 11.7", "Anggota 2"),
@@ -48,7 +51,7 @@ FEATURES = {
 
 WORKSPACES = (
     ("home", "Home", ("dashboard",)),
-    ("data", "Data", ("import", "overview", "case_explorer")),
+    ("data", "Data", ("import", "overview", "case_explorer", "log_explorer", "log_filters")),
     ("process", "Proses", ("process_discovery", "model_quality")),
     ("preset", "BPIC17", ("exercise_117", "exercise_115_118", "exercise_1122")),
     ("export", "Ekspor", ("export",)),
@@ -69,6 +72,7 @@ class FeatureTask:
     operation: Callable[[ActiveDataset], Any]
     publish: bool = True
     remember: bool = True
+    on_result: Callable[[Any], None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,9 +377,12 @@ class MainWindow(QMainWindow):
 
     def run_task(
         self, page_key: str, description: str, operation: Callable[[ActiveDataset], Any], *, remember: bool = True,
+        on_result: Callable[[Any], None] | None = None,
     ) -> bool:
         """Run one registered feature operation using the current dataset."""
-        return self._start_task(FeatureTask(page_key, description, operation, remember=remember))
+        return self._start_task(FeatureTask(
+            page_key, description, operation, publish=on_result is None, remember=remember, on_result=on_result,
+        ))
 
     def register_preset(self, page_key: str, activities: tuple[str, ...]) -> None:
         self._preset_requirements[page_key] = activities
@@ -437,7 +444,7 @@ class MainWindow(QMainWindow):
             self.state.clear_result(task.page_key)
         self.feedback.display(f"{task.description} sedang berjalan…", "busy")
         self._sync_controls()
-        if task.publish:
+        if task.publish or task.on_result:
             self.task_started.emit(task.page_key)
         thread.start()
         return True
@@ -453,12 +460,17 @@ class MainWindow(QMainWindow):
             self.feedback.display("Dataset aktif berubah. Hasil proses sebelumnya diabaikan.")
         elif thread.error is not None:
             self.feedback.display(f"{task.description} gagal. {thread.error}", "error")
-            if task.publish:
+            if task.publish or task.on_result:
                 self.task_failed.emit(task.page_key, thread.error)
         else:
             if task.publish:
                 self.state.save_result(dataset, task.page_key, thread.result)
-            self.feedback.display(f"{task.description} selesai.", "success")
+            if task.on_result is not None:
+                task.on_result(thread.result)
+            if isinstance(thread.result, ModelEvaluation) and thread.result.completion_label != "Evaluasi selesai":
+                self.feedback.display(f"{thread.result.completion_label} · {thread.result.model.name}.")
+            else:
+                self.feedback.display(f"{task.description} selesai.", "success")
         self._task = None
         thread.deleteLater()
         self._operation_finished()
@@ -484,6 +496,7 @@ class MainWindow(QMainWindow):
     def _active_dataset_changed(self, dataset: ActiveDataset) -> None:
         self._last_tasks.clear()
         self.dataset_bar.set_dataset(dataset)
+        self.import_page.show_working_overview(dataset.overview)
         self._show_preset_notice()
         self._sync_controls()
 

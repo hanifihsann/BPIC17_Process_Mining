@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from time import perf_counter
 from unittest.mock import patch
 
 os.environ.setdefault("TQDM_DISABLE", "1")
@@ -21,11 +22,11 @@ from gui.main_window import MainWindow
 from gui.pages.process_discovery_page import PAGE_KEY, QUALITY_KEY, ModelPanel
 from gui.styles import STYLESHEET
 from main import setup_feature_pages
-from modules.process_discovery import METRICS, MINERS
+from modules.process_discovery import METRICS, MINERS, SOUNDNESS_LABELS
 from tests.verify_bpic17 import wait_until
 
 
-def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
+def verify(xes: Path, output: Path | None, exports: Path, subset: int, *, sweep: bool = False) -> dict:
     app = QApplication([])
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     app.setStyle("Fusion")
@@ -48,7 +49,7 @@ def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
     ticks = []
     timer = QTimer(window)
     timer.setInterval(40)
-    timer.timeout.connect(lambda: ticks.append(1))
+    timer.timeout.connect(lambda: ticks.append(perf_counter()))
     timer.start()
     artifacts = {}
     try:
@@ -96,12 +97,14 @@ def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
         assert discovery.event_scope.currentData() == "all" and discovery.case_limit.value() == 0
         capture("07_discovery_empty")
 
-        def experiment(name, prefix, first: int) -> dict:
+        def experiment(name, prefix, first: int, noise: float = 0.0, *, inspect_view: bool = True) -> dict:
             window.navigate(PAGE_KEY)
             discovery.case_limit.setValue(first)
             discovery.algorithm.setCurrentIndex(discovery.algorithm.findData(name))
-            assert discovery.noise_threshold.value() == 0.0
+            discovery.noise_threshold.setValue(noise)
             assert not window.state.has_result(QUALITY_KEY)
+            if not inspect_view:
+                assert not window.state.has_result(PAGE_KEY)
             discovery.run_button.click()
             assert window.busy and not discovery.algorithm.isEnabled()
             wait_until(lambda: not window.busy, name)
@@ -109,6 +112,8 @@ def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
             assert result, window.feedback.message_label.toolTip()
             model, _ = result
             assert model.name == name and model.initial and model.final
+            if name == MINERS[2]:
+                assert model.parameters["noise_threshold"] == noise
             assert model.prepared.metadata["case_limit"] == first
             assert model.prepared.metadata["case_count"] == (first or 1050)
             assert model.prepared.metadata["event_scope"] == "all"
@@ -118,7 +123,7 @@ def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
             assert any(node["final"] for node in model.diagram["nodes"])
             panel = discovery.findChild(ModelPanel)
             capture(f"{prefix}_petri_net")
-            if first == 0:
+            if first == 0 and inspect_view:
                 before = panel.view.transform().m11()
                 panel.view.zoom_by(1.25)
                 assert panel.view.transform().m11() > before
@@ -138,12 +143,14 @@ def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
                 window.resize(default_size)
             discovery.inspector.set_inspector_visible(True)
             capture(f"{prefix}_experiment")
+            evaluation_started = perf_counter()
             previous_ticks = len(ticks)
             discovery.evaluate_button.click()
             assert window.stack.currentWidget() is quality
             assert window.busy and not quality.run_button.isEnabled()
             capture(f"{prefix}_quality_loading")
-            wait_until(lambda: not window.busy, "Evaluasi " + name)
+            wait_until(lambda: not window.busy, "Evaluasi " + name, timeout_ms=600_000)
+            evaluation_finished = perf_counter()
             assert len(ticks) > previous_ticks, "Event loop tidak memproses timer selama evaluasi."
             evaluation = window.state.result(QUALITY_KEY)
             assert evaluation and evaluation.model is model, window.feedback.message_label.toolTip()
@@ -153,7 +160,8 @@ def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
             assert soundness["status"] in {"Sound", "Not Sound", "N/A"}
             if soundness["status"] == "N/A":
                 assert soundness["error"]
-            assert quality.soundness_label.text() == soundness["status"]
+            assert quality.soundness_label.text() == SOUNDNESS_LABELS[soundness["outcome"]]
+            assert quality.status_label.text().startswith(evaluation.completion_label)
             capture(f"{prefix}_quality")
             if quality.diagnostic_button.isVisible():
                 quality.diagnostic_button.click()
@@ -166,24 +174,36 @@ def verify(xes: Path, output: Path | None, exports: Path, subset: int) -> dict:
             with target.open(encoding="utf-8-sig", newline="") as stream:
                 rows = list(csv.DictReader(stream))
             assert len(rows) == 5 and all(row["Miner"] == name for row in rows)
+            assert rows[0]["Outcome"] == soundness["outcome"]
             assert all(row["Event digunakan"] == str(model.prepared.metadata["event_count"]) for row in rows)
             assert window.state.result(QUALITY_KEY) is evaluation
+            samples = [evaluation_started, *ticks[previous_ticks:], evaluation_finished]
             artifacts[prefix] = {
                 "name": name, "metadata": model.prepared.metadata, "parameters": model.parameters,
                 "diagram": {key: model.diagram[key] for key in (
                     "places", "visible_transitions", "silent_transitions", "arcs", "duration_seconds",
                 )},
                 "evaluation": evaluation.metrics, "evaluation_seconds": evaluation.duration_seconds,
+                "initial_tokens": sorted(model.initial.values()), "final_tokens": sorted(model.final.values()),
+                "timer_ticks": len(samples) - 2,
+                "max_timer_gap_seconds": max(b - a for a, b in zip(samples, samples[1:])),
             }
             return {"projection": model.prepared, "soundness": soundness["status"]}
 
         alpha = experiment(MINERS[0], "alpha_full", 0)
         inductive = experiment(MINERS[2], "inductive_full", 0)
         assert alpha["projection"] is inductive["projection"]
+        if sweep:
+            for noise in (0.10, 0.20, 0.30, 0.50):
+                tested = experiment(MINERS[2], f"inductive_{round(noise * 100):03}", 0, noise, inspect_view=False)
+                assert tested["projection"] is inductive["projection"]
         if subset and "N/A" in (alpha["soundness"], inductive["soundness"]):
             alpha_subset = experiment(MINERS[0], "alpha_subset", subset)
             inductive_subset = experiment(MINERS[2], "inductive_subset", subset)
             assert alpha_subset["projection"] is inductive_subset["projection"]
+            if sweep:
+                heuristics_subset = experiment(MINERS[1], "heuristics_subset", subset)
+                assert heuristics_subset["projection"] is alpha_subset["projection"]
         return {"resolution": [default_size.width(), default_size.height()], "experiments": artifacts}
     finally:
         wait_until(lambda: not window.busy and not explorer.is_indexing(), "Pembersihan")
@@ -195,11 +215,12 @@ def main() -> int:
     parser.add_argument("xes", type=Path)
     parser.add_argument("--artifacts", type=Path, help="Folder PNG, CSV, dan hasil JSON")
     parser.add_argument("--subset", type=int, default=10, help="Case pertama jika soundness log penuh N/A")
+    parser.add_argument("--sweep", action="store_true", help="Uji lima noise threshold dan Heuristics pada subset")
     args = parser.parse_args()
     if args.artifacts:
         args.artifacts.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="sepsis-verify-") as temporary:
-        result = verify(args.xes.resolve(), args.artifacts, args.artifacts or Path(temporary), args.subset)
+        result = verify(args.xes.resolve(), args.artifacts, args.artifacts or Path(temporary), args.subset, sweep=args.sweep)
     report = json.dumps(result, ensure_ascii=True, indent=2)
     if args.artifacts:
         (args.artifacts / "results.json").write_text(report + "\n", encoding="utf-8")

@@ -42,26 +42,26 @@ class Theme:
         return palette
 
 
-LIGHT = Theme("#f3f5fa", "#ffffff", "#e9edf6", "#f8f9fc", "#151e35", "#47556f", "#cbd4e4",
-              "#493cc5", "#ffffff", "#382ca5", "#e5e3ff", "#6453e5", "#6151d5",
-              "#17654b", "#814e0b", "#a82a3f", "#fff1d7")
-DARK = Theme("#111a2a", "#19253a", "#233148", "#1d2a40", "#f1f4ff", "#b3c0d8", "#40506a",
-             "#a99cff", "#171332", "#c0b7ff", "#383369", "#b7abff", "#a599ff",
-             "#84e6be", "#ffcf84", "#ffabb0", "#412e24")
+LIGHT = Theme("#f1f3ee", "#fffef9", "#e5ece5", "#f6f8f3", "#172f30", "#49605b", "#cbd9cf",
+              "#006858", "#ffffff", "#005446", "#d2ede1", "#00785f", "#2b8a73",
+              "#145e42", "#805227", "#a1243f", "#fff0db")
+DARK = Theme("#101f22", "#172a2e", "#21383b", "#1a3033", "#edf9f2", "#b9cec5", "#375052",
+             "#79dac0", "#102b23", "#9de9d3", "#274d45", "#7adac0", "#65baa5",
+             "#95e4af", "#ffd28b", "#ffadb1", "#423321")
 
-RAIL = "#10182a"
-RAIL_TEXT = "#c8d1e7"
-RAIL_ACTIVE = "#29244d"
-RAIL_HOVER = "#202d46"
-RAIL_ACCENT = "#b9aaff"
-RAIL_LINE = "#33415d"
-BRAND_BG = "#171e3d"
-BRAND_TEXT = "#f8f8ff"
-BRAND_MUTED = "#c1cbed"
+RAIL = "#132629"
+RAIL_TEXT = "#b5cdc4"
+RAIL_ACTIVE = "#244540"
+RAIL_HOVER = "#21383a"
+RAIL_ACCENT = "#89e0c3"
+RAIL_LINE = "#355052"
+BRAND_BG = "#183e39"
+BRAND_TEXT = "#f4fbf5"
+BRAND_MUTED = "#badcd1"
 SPACING = (4, 8, 12, 16, 24, 32)
 RADIUS = 8
 DISPLAY_SIZE = 32
-PAGE_SIZE = 26
+PAGE_SIZE = 28
 _ICONS = Path(__file__).with_name("assets")
 
 _QSS = Template("""
@@ -81,6 +81,8 @@ QLabel#datasetState { color: $muted; font-size: 11px; font-weight: 600; }
 QLabel#datasetState[ready="true"] { color: $good; }
 QLabel#pageTitle { color: $ink; font-size: $page_size; font-weight: 700; }
 QLabel#sectionTitle, QLabel#analysisHeading { color: $ink; font-size: 16px; font-weight: 700; }
+QLabel#scopeValue { color: $ink; font-size: 27px; font-weight: 700; }
+QLabel#scopeInline { color: $ink; font-size: 15px; font-weight: 700; }
 QLabel#helpText, QLabel#metricCaption, QLabel#discoveryField { color: $muted; }
 QLabel#discoveryMetrics { color: $ink; font-weight: 600; }
 QLabel#zoomReadout { color: $ink; }
@@ -104,7 +106,20 @@ QLabel#heroText { color: $brand_muted; font-size: 13px; }
 QLabel#heroValue { color: $brand_text; font-size: 26px; font-weight: 700; }
 QLabel#eventLabel { color: $ink; background: $selection; padding: 4px 8px; border-radius: 4px; font-weight: 600; }
 QScrollArea#importScroll, QScrollArea#modelQualityScroll, QScrollArea#dashboardScroll { border: none; }
-QScrollArea#modelInspectorScroll { border: none; background: $canvas; }
+QScrollArea#modelInspectorScroll, QScrollArea#logWorkspaceScroll, QWidget#logWorkspaceBody {
+    border: none; background: $canvas;
+}
+QFrame#scopeSummary { background: $inset; border-radius: 6px; }
+QScrollArea#logWorkspaceScroll QScrollBar:vertical {
+    width: 10px; background: $inset; margin: 0;
+}
+QScrollArea#logWorkspaceScroll QScrollBar::handle:vertical {
+    background: $border; min-height: 26px; border-radius: 4px;
+}
+QScrollArea#logWorkspaceScroll QScrollBar::add-line:vertical,
+QScrollArea#logWorkspaceScroll QScrollBar::sub-line:vertical { height: 0; }
+QScrollArea#logWorkspaceScroll QScrollBar::add-page:vertical,
+QScrollArea#logWorkspaceScroll QScrollBar::sub-page:vertical { background: transparent; }
 QPushButton, QToolButton {
     background: $surface; color: $ink; border: 1px solid $border;
     border-radius: 5px; padding: 5px 9px;
@@ -142,11 +157,13 @@ QAbstractSpinBox::up-arrow { image: url("$up"); width: 12px; height: 12px; }
 QComboBox QAbstractItemView { background: $surface; color: $ink; selection-background-color: $selection; selection-color: $ink; }
 QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
 QLineEdit:disabled { background: $inset; color: $muted; }
-QTableView, QTreeWidget {
+QTableView, QTreeWidget, QListWidget#filterRules {
     color: $ink; background: $surface; alternate-background-color: $alternate;
     border: 1px solid $border; gridline-color: $inset;
     selection-background-color: $selection; selection-color: $ink;
 }
+QListWidget#filterRules { border-radius: 6px; }
+QListWidget#filterRules::item { padding: 9px 8px; border-bottom: 1px solid $border; }
 QHeaderView::section {
     color: $muted; background: $inset; border: 0; border-bottom: 1px solid $border;
     padding: 4px 8px; font-weight: 600;
@@ -161,7 +178,7 @@ QTabBar::tab:hover { background: $inset; color: $ink; }
 QTabBar::tab:selected { background: $surface; color: $ink; border-bottom-color: $focus; }
 QTabBar::tab:focus { border: 1px solid $focus; border-bottom-width: 2px; }
 QSplitter::handle { background: $border; }
-QGraphicsView#petriView { border: 1px solid $border; border-radius: 5px; }
+QGraphicsView#petriView, QGraphicsView#flowMap { border: 1px solid $border; border-radius: 6px; }
 QStatusBar { background: $surface; border-top: 1px solid $border; }
 QLabel#feedback { color: $muted; }
 QLabel#feedback[tone="busy"] { color: $accent; }
