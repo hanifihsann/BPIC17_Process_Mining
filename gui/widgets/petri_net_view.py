@@ -115,7 +115,7 @@ class PetriNetView(QGraphicsView):
         self._theme = theme
         self._diagram = model
         self._geometry = geometry or layout_petri_net(model)
-        self._active_label = ""
+        self._active_labels: tuple[str, ...] = ()
         self._fit_active = True
         self._activity_items: dict[str, list[QGraphicsRectItem]] = defaultdict(list)
         self._highlighted: list[QGraphicsRectItem] = []
@@ -139,7 +139,7 @@ class PetriNetView(QGraphicsView):
         self._highlighted.clear()
         self.scene().clear()
         self._draw(self._diagram, self._geometry)
-        self._highlight_label(self._active_label)
+        self.highlight_activities(self._active_labels)
         if self._fit_active:
             self.fit_model()
         else:
@@ -316,17 +316,17 @@ class PetriNetView(QGraphicsView):
 
     def focus_activity(self, label: str) -> None:
         """Find the selected label at a readable zoom level."""
-        self._active_label = label
-        self._highlight_label(label)
+        self.highlight_activities((label,))
         if self._highlighted:
             self.reset_zoom()
             self.centerOn(self._highlighted[0])
 
-    def _highlight_label(self, label: str) -> None:
+    def highlight_activities(self, labels: tuple[str, ...]) -> None:
+        self._active_labels = labels
         for item in self._highlighted:
             item.setPen(QPen(QColor(self._theme.accent), 1.4))
             item.setBrush(QBrush(QColor(self._theme.surface)))
-        self._highlighted = self._activity_items.get(label, [])
+        self._highlighted = [item for label in labels for item in self._activity_items.get(label, ())]
         if not self._highlighted:
             return
         for item in self._highlighted:

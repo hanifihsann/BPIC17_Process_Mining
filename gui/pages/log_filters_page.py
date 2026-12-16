@@ -7,13 +7,14 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QBoxLayout, QComboBox, QDateEdit, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHeaderView,
     QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QProgressBar, QPushButton,
-    QScrollArea, QTabWidget, QVBoxLayout, QWidget,
+    QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from gui.app_state import ActiveDataset
 from gui.widgets import DataTable
 from gui.widgets.workbench import plain_label, section
-from modules.log_workspace import RULE_TYPES, FilterRule, export_xes, filter_cases
+from modules.bpic2012 import EXERCISES, SUBLOG_NAME, analyze_exercise, available_exercises
+from modules.log_workspace import RULE_TYPES, FilterRule, export_xes, filter_cases, restore_xes_offsets, variant_frequencies
 from modules.overview import calculate_overview
 
 
@@ -58,6 +59,10 @@ class LogFiltersPage(QWidget):
         self.columns.setSpacing(12)
 
         editor, form_layout = section("Buat aturan")
+        self.exercise = self._combo()
+        self.exercise.setAccessibleName("Preset UAS BPIC2012")
+        self.exercise.currentIndexChanged.connect(self._stage_exercise)
+        form_layout.addWidget(self.exercise)
         self.kind = self._combo()
         self.kind.setAccessibleName("Jenis filter")
         for kind, caption in RULE_TYPES.items():
@@ -81,7 +86,7 @@ class LogFiltersPage(QWidget):
         for field in (self.start_date, self.end_date):
             field.setCalendarPopup(True)
             field.setDisplayFormat("dd MMM yyyy")
-        self.field_layout.addWidget(self._form(("Dari (UTC)", self.start_date), ("Sampai (UTC)", self.end_date)))
+        self.field_layout.addWidget(self._form(("Dari", self.start_date), ("Sampai", self.end_date)))
 
         self.low_days = QDoubleSpinBox()
         self.high_days = QDoubleSpinBox()
@@ -95,6 +100,17 @@ class LogFiltersPage(QWidget):
         self.attr_value = QLineEdit()
         self.attr_value.setPlaceholderText("Nilai persis di XES")
         self.field_layout.addWidget(self._form(("Kunci atribut", self.attribute), ("Nilai", self.attr_value)))
+        self.event_value = QLineEdit()
+        self.field_layout.addWidget(self._form(("Nilai", self.event_value)))
+        self.numeric_attribute = self._combo()
+        self.numeric_low = QLineEdit()
+        self.numeric_high = QLineEdit()
+        self.field_layout.addWidget(self._form(("Atribut case", self.numeric_attribute),
+                                               ("Minimum", self.numeric_low), ("Maksimum", self.numeric_high)))
+        self.variant_limit = QSpinBox()
+        self.variant_limit.setRange(1, 1_000_000)
+        self.variant_limit.setValue(5)
+        self.field_layout.addWidget(self._form(("Jumlah varian", self.variant_limit)))
 
         self.rule_help = plain_label("", "helpText")
         form_layout.addWidget(self.rule_help)
@@ -136,6 +152,14 @@ class LogFiltersPage(QWidget):
         rules_layout.addWidget(self.remove_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.review_tabs.addTab(rules_page, "Aturan filter")
         self.review_tabs.addTab(self._build_cases(), "Case terpilih")
+        evidence_page = QWidget()
+        evidence_layout = QVBoxLayout(evidence_page)
+        self.answer_text = plain_label("", "analysisHeading")
+        self.answer_table = DataTable(("Bukti",))
+        self.answer_table.activated.connect(self._open_evidence)
+        evidence_layout.addWidget(self.answer_text)
+        evidence_layout.addWidget(self.answer_table, 1)
+        self.review_tabs.addTab(evidence_page, "Bukti jawaban")
         review_layout.addWidget(self.review_tabs, 1)
         self.columns.addWidget(review, 2)
 
@@ -170,7 +194,7 @@ class LogFiltersPage(QWidget):
         self.case_search.setAccessibleName("Cari Case ID dari hasil filter")
         self.case_search.textChanged.connect(self._search_cases)
         layout.addWidget(self.case_search)
-        self.case_table = DataTable(("Case ID", "Event", "Durasi (hari)"))
+        self.case_table = DataTable(("Case ID", "Event", "Durasi (hari)", "Atribut case"))
         self.case_table.setAccessibleName("Daftar case yang lolos filter aktif")
         self.case_table.setMinimumHeight(96)
         header = self.case_table.horizontalHeader()
@@ -178,6 +202,8 @@ class LogFiltersPage(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.case_table.setColumnWidth(1, 66)
         self.case_table.setColumnWidth(2, 110)
+        self.case_table.setColumnWidth(3, 170)
+        self.case_table.setColumnHidden(3, True)
         self.case_table.activated.connect(lambda index: self._open_selected_case(index.row()))
         layout.addWidget(self.case_table, 1)
         actions = QHBoxLayout()
@@ -223,9 +249,12 @@ class LogFiltersPage(QWidget):
         if kind in {"direct", "eventual"}:
             shown = 1
             description = "Cari dua aktivitas di case yang sama. Urutan mengikuti event asli."
-        elif kind == "time":
+        elif kind in {"time", "start_local_date"}:
             shown = 2
-            description = "Simpan case yang punya event pada rentang tanggal. Kedua tanggal bersifat inklusif."
+            description = (
+                "Pilih case berdasarkan tanggal event pertama pada zona waktu yang tertulis di XES."
+                if kind == "start_local_date" else "Pilih case yang punya event pada rentang tanggal UTC."
+            )
         elif kind == "duration":
             shown = 3
             description = "Ukur selisih timestamp event pertama dan terakhir pada trace utuh."
@@ -237,6 +266,16 @@ class LogFiltersPage(QWidget):
                 keys = self._source.metadata.get(key) or self._source.metadata.get("validation", {}).get(key, ())
                 self.attribute.addItems(keys)
             description = "Cocokkan nilai secara persis. Atribut yang hilang tidak dipilih."
+        elif kind in {"activity_prefix", "lifecycle"}:
+            shown = 5
+            self.event_value.setPlaceholderText("A_" if kind == "activity_prefix" else "COMPLETE")
+            description = "Pertahankan hanya event yang cocok. Case tanpa event dikeluarkan."
+        elif kind == "trace_number":
+            shown = 6
+            description = "Kedua batas inklusif. Gunakan angka tanpa pemisah ribuan."
+        elif kind == "top_variants":
+            shown = 7
+            description = "Urutkan varian berdasarkan jumlah case. Frekuensi sama diurutkan menurut urutan aktivitas."
         else:
             shown = 0
             description = "Case yang cocok dipertahankan dengan seluruh event dan atributnya."
@@ -244,6 +283,14 @@ class LogFiltersPage(QWidget):
             self.field_layout.itemAt(index).widget().setVisible(index == shown)
         self.rule_help.setText(description)
         self._sync_controls()
+
+    def _stage_exercise(self) -> None:
+        code = self.exercise.currentData()
+        if code:
+            self._draft = list(EXERCISES[code].rules)
+            self._render_rules()
+            self.review_tabs.setCurrentIndex(0)
+            self.message.setText(f"{code} siap dijalankan dari log sumber. Klik Terapkan filter.")
 
     def stage_rule(self, rule: FilterRule) -> None:
         if self._source is None or self.host.busy:
@@ -259,17 +306,23 @@ class LogFiltersPage(QWidget):
         kind = self.kind.currentData()
         if kind in {"direct", "eventual"}:
             values = self.first_activity.currentText(), self.second_activity.currentText()
-        elif kind == "time":
+        elif kind in {"time", "start_local_date"}:
             values = self.start_date.date().toPython().isoformat(), self.end_date.date().toPython().isoformat()
         elif kind == "duration":
             values = str(self.low_days.value()), str(self.high_days.value())
         elif kind in {"event_attribute", "trace_attribute"}:
             values = self.attribute.currentText(), self.attr_value.text()
+        elif kind in {"activity_prefix", "lifecycle"}:
+            values = (self.event_value.text().strip(),)
+        elif kind == "trace_number":
+            values = self.numeric_attribute.currentText(), self.numeric_low.text().strip(), self.numeric_high.text().strip()
+        elif kind == "top_variants":
+            values = (str(self.variant_limit.value()),)
         else:
             values = (self.activity.currentText(),)
         if not all(values):
             self.message.setText("Isi semua nilai sebelum menambahkan aturan.")
-        elif (kind == "time" and values[0] > values[1]) or (
+        elif (kind in {"time", "start_local_date"} and values[0] > values[1]) or (
             kind == "duration" and self.low_days.value() > self.high_days.value()
         ):
             self.message.setText("Batas awal harus lebih kecil atau sama dengan batas akhir.")
@@ -300,6 +353,17 @@ class LogFiltersPage(QWidget):
             self._source = source
             self._draft.clear()
             activities = sorted(source.overview.get("activity_frequency", ()), key=str.casefold) if source else []
+            trace_attributes = source.metadata.get("available_trace_attributes", ()) if source else ()
+            self.numeric_attribute.clear()
+            self.numeric_attribute.addItems(trace_attributes)
+            self.exercise.blockSignals(True)
+            self.exercise.clear()
+            self.exercise.addItem("Pilih preset UAS BPIC2012", None)
+            if source:
+                for code in available_exercises(source.metadata["file_name"], set(activities), trace_attributes):
+                    self.exercise.addItem(f"{code} · {EXERCISES[code].title}", code)
+            self.exercise.setVisible(self.exercise.count() > 1)
+            self.exercise.blockSignals(False)
             for field in (self.activity, self.first_activity, self.second_activity):
                 field.clear()
                 field.addItems(activities)
@@ -320,19 +384,32 @@ class LogFiltersPage(QWidget):
             proportion = count / total if total else 0
             self.coverage.setText(f"{count:,} / {total:,} case")
             self.event_coverage.setText(f"{events:,} dari {all_events:,} event · {proportion:.1%} case")
+            if "variant_count" in dataset.metadata:
+                self.event_coverage.setText(
+                    f"{events:,} dari {all_events:,} event · {len(dataset.overview['activity_frequency']):,} aktivitas unik"
+                    f" · {dataset.metadata['variant_count']:,} varian"
+                )
             self.bar.setValue(round(proportion * 1000))
         self._set_case_results(dataset)
+        evidence = dataset.metadata.get("exercise_evidence") if dataset else None
+        self.answer_text.setText(evidence.summary if evidence else "")
+        self.answer_table.set_rows([(value,) for value in evidence.values] if evidence else [])
+        self.review_tabs.setTabEnabled(2, evidence is not None)
         self._sync_controls()
 
     def _set_case_results(self, dataset: ActiveDataset | None) -> None:
         self._case_rows = []
-        filtered = dataset is not None and bool(dataset.metadata.get("filter_rules"))
+        rules = dataset.metadata.get("filter_rules", ()) if dataset else ()
+        filtered = bool(rules)
+        attribute_keys = dict.fromkeys(rule.values[0] for rule in rules if rule.kind in {"trace_attribute", "trace_number"})
+        self.case_table.setColumnHidden(3, not attribute_keys)
         if filtered:
             durations = {row["case_id"]: row["duration_days"] for row in dataset.overview["case_durations"]}
             for trace in dataset.log:
                 case_id = trace.attributes["concept:name"]
                 days = durations.get(case_id)
-                self._case_rows.append((case_id, len(trace), f"{days:,.4f}" if days is not None else "—"))
+                attributes = ", ".join(f"{key} = {trace.attributes.get(key, '—')}" for key in attribute_keys)
+                self._case_rows.append((case_id, len(trace), f"{days:,.4f}" if days is not None else "—", attributes))
         self.review_tabs.setTabText(1, f"Case terpilih ({len(self._case_rows):,})" if filtered else "Case terpilih")
         self.review_tabs.setTabEnabled(1, filtered)
         self.case_search.blockSignals(True)
@@ -359,6 +436,12 @@ class LogFiltersPage(QWidget):
         if self._ready and 0 <= row < len(self._visible_cases):
             self.open_case(self._visible_cases[row][0], None)
 
+    def _open_evidence(self, index) -> None:
+        dataset = self.host.state.dataset
+        evidence = dataset.metadata.get("exercise_evidence") if dataset else None
+        if self._ready and evidence and evidence.case_ids and index.isValid():
+            self.open_case(evidence.values[index.row()], None)
+
     def _apply(self) -> None:
         source = self._source
         rules = tuple(self._draft)
@@ -367,9 +450,13 @@ class LogFiltersPage(QWidget):
         if not rules:
             self._restore()
             return
+        code = self.exercise.currentData()
+        exercise_code = code if code and rules == EXERCISES[code].rules else None
 
         def select(_active: ActiveDataset) -> ActiveDataset:
-            log = filter_cases(source.log, rules)
+            needs_offsets = any(rule.kind == "start_local_date" for rule in rules)
+            source_log = restore_xes_offsets(source.log, Path(source.metadata["file_path"])) if needs_offsets else source.log
+            log = filter_cases(source_log, rules)
             if not any(log):
                 raise ValueError("Tidak ada case berisi event yang cocok. Ubah aturan. Cakupan aktif tetap berlaku.")
             overview = calculate_overview(log)
@@ -377,7 +464,10 @@ class LogFiltersPage(QWidget):
                 **source.metadata, "case_count": overview["case_count"], "event_count": overview["event_count"],
                 "filter_rules": rules, "original_case_count": source.metadata["case_count"],
                 "original_event_count": source.metadata["event_count"],
+                "variant_count": len(variant_frequencies(log)), "exercise_code": exercise_code,
             }
+            if exercise_code:
+                metadata["exercise_evidence"] = analyze_exercise(exercise_code, source_log, log)
             return ActiveDataset(log, metadata, overview)
 
         self.host.run_task(PAGE_KEY, "Terapkan filter", select, remember=False, on_result=self._accept)
@@ -385,11 +475,13 @@ class LogFiltersPage(QWidget):
     def _accept(self, dataset: ActiveDataset) -> None:
         self.host.state.set_working_view(dataset)
         self.review_tabs.setCurrentIndex(1)
-        self.message.setText("Filter aktif. Pilih baris pada Case terpilih untuk membuka trace lengkapnya.")
+        evidence = dataset.metadata.get("exercise_evidence")
+        self.message.setText(evidence.summary if evidence else "Filter aktif. Pilih case untuk membuka trace lengkapnya.")
 
     def _restore(self) -> None:
         if self._source is not None and not self.host.busy:
             self._draft.clear()
+            self.exercise.setCurrentIndex(0)
             self.host.state.set_working_view(self._source)
             self._render_rules()
             self.message.setText("Log lengkap aktif.")
@@ -400,10 +492,15 @@ class LogFiltersPage(QWidget):
         if dataset is None or self.host.busy:
             return
         stem = Path(dataset.metadata["file_name"]).stem
-        filename, _ = QFileDialog.getSaveFileName(self, "Ekspor XES aktif", f"{stem}-aktif.xes", "XES (*.xes)")
+        is_a1 = dataset.metadata.get("exercise_code") == "A.1"
+        suggested = SUBLOG_NAME if is_a1 else f"{stem}-aktif.xes"
+        filename, _ = QFileDialog.getSaveFileName(self, "Ekspor XES aktif", suggested, "XES (*.xes)")
         if not filename:
             return
         target = Path(filename).with_suffix(".xes")
+        if target.name.casefold() == SUBLOG_NAME.casefold() and not is_a1:
+            self.message.setText(f"Gunakan nama lain. {SUBLOG_NAME} disimpan dari soal A.1.")
+            return
         source_path = self._source.metadata.get("file_path") if self._source else None
         if source_path and target.resolve() == Path(source_path).resolve():
             self.message.setText("Pilih nama baru agar file sumber tetap tersedia.")
@@ -428,6 +525,7 @@ class LogFiltersPage(QWidget):
         dataset = self.host.state.dataset
         active = dataset.metadata.get("filter_rules", ()) if dataset else ()
         self.kind.setEnabled(enabled)
+        self.exercise.setEnabled(enabled)
         self.fields.setEnabled(enabled)
         self.add_button.setEnabled(enabled)
         self.remove_button.setEnabled(enabled and self.rules.currentRow() >= 0)

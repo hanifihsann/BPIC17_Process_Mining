@@ -42,6 +42,7 @@ FEATURES = {
     "log_explorer": ("Peta dan varian", "Eksplorasi log"),
     "process_discovery": ("Process Discovery", "Tahap 2"),
     "model_quality": ("Model Quality", "Tahap 2"),
+    "model_comparison": ("Bandingkan model", "Analisis proses"),
     "exercise_117": ("Exercise 11.7", "Anggota 2"),
     "exercise_115_118": ("Exercise 11.15 & 11.18", "Anggota 3"),
     "exercise_1122": ("Exercise 11.22", "Anggota 4"),
@@ -52,7 +53,7 @@ FEATURES = {
 WORKSPACES = (
     ("home", "Home", ("dashboard",)),
     ("data", "Data", ("import", "overview", "case_explorer", "log_explorer", "log_filters")),
-    ("process", "Proses", ("process_discovery", "model_quality")),
+    ("process", "Proses", ("process_discovery", "model_quality", "model_comparison")),
     ("preset", "BPIC17", ("exercise_117", "exercise_115_118", "exercise_1122")),
     ("export", "Ekspor", ("export",)),
 )

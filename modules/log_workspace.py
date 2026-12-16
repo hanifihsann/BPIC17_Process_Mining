@@ -6,10 +6,13 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from gzip import open as gzip_open
 from itertools import pairwise
 from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from xml.etree.ElementTree import iterparse
 
 import pandas as pd
 import pm4py
@@ -27,6 +30,11 @@ RULE_TYPES = {
     "duration": "Durasi case",
     "event_attribute": "Atribut event sama dengan",
     "trace_attribute": "Atribut trace sama dengan",
+    "activity_prefix": "Prefix aktivitas (pilih event)",
+    "lifecycle": "Lifecycle transition (pilih event)",
+    "trace_number": "Rentang numerik atribut case",
+    "start_local_date": "Tanggal mulai case (zona waktu asli)",
+    "top_variants": "Varian teratas",
 }
 
 
@@ -57,7 +65,7 @@ def _bounds(values: tuple[str, ...], parse: Callable) -> tuple:
     return low, high
 
 
-def _compile(rule: FilterRule) -> Callable[[Trace, tuple[str, ...]], bool]:
+def _compile(rule: FilterRule, variants: Counter) -> Callable[[Trace, tuple[str, ...]], bool]:
     kind, values = rule.kind, rule.values
     if kind in {"contains", "excludes", "start", "end"}:
         (activity,) = values
@@ -84,6 +92,9 @@ def _compile(rule: FilterRule) -> Callable[[Trace, tuple[str, ...]], bool]:
         return lambda trace, names: any(
             low <= _utc(event["time:timestamp"]).date() <= high for event in trace
         )
+    if kind == "start_local_date":
+        low, high = _bounds(values, date.fromisoformat)
+        return lambda trace, names: bool(trace) and low <= local_event_date(trace[0]) <= high
     if kind == "duration":
         low, high = _bounds(values, float)
         if low < 0 or not isfinite(low) or not isfinite(high):
@@ -100,25 +111,125 @@ def _compile(rule: FilterRule) -> Callable[[Trace, tuple[str, ...]], bool]:
         return lambda trace, names: any(matches(event) for event in trace)
     if kind == "variant":
         return lambda trace, names: names == values
+    if kind == "top_variants":
+        limit = int(values[0])
+        if limit < 1:
+            raise ValueError("Jumlah varian harus lebih besar dari nol.")
+        top = set(sorted(variants, key=lambda sequence: (-variants[sequence], sequence))[:limit])
+        return lambda trace, names: names in top
+    if kind == "trace_number":
+        key, lower, upper = values
+        low, high = _number(lower), _number(upper)
+        if low is None or high is None or low > high:
+            raise ValueError("Masukkan batas numerik yang valid dan berurutan.")
+
+        def within(trace: Trace, names: tuple[str, ...]) -> bool:
+            value = _number(trace.attributes.get(key))
+            return value is not None and low <= value <= high
+
+        return within
     raise ValueError(f"Jenis filter tidak dikenal: {kind}")
 
 
 def filter_cases(log: EventLog, rules: tuple[FilterRule, ...]) -> EventLog:
-    """Apply every rule to original traces, preserving original ordering and attributes."""
+    """Project requested events first, then select traces from that projection."""
     if not rules:
         return log
-    predicates = tuple(_compile(rule) for rule in rules)
-    needs_names = any(rule.kind in {"contains", "excludes", "start", "end", "direct", "eventual", "variant"}
-                      for rule in rules)
+    event_rules = tuple(rule for rule in rules if rule.kind in {"activity_prefix", "lifecycle"})
+    case_rules = tuple(rule for rule in rules if rule not in event_rules)
+    if event_rules:
+        log = _select_events(log, event_rules)
+    variants = variant_frequencies(log) if any(rule.kind == "top_variants" for rule in case_rules) else Counter()
+    predicates = tuple(_compile(rule, variants) for rule in case_rules)
+    needs_names = any(rule.kind in {"contains", "excludes", "start", "end", "direct", "eventual",
+                                   "variant", "top_variants"} for rule in case_rules)
     selected = []
     for trace in log:
-        names = tuple(event["concept:name"] for event in trace) if needs_names else ()
+        names = _sequence(trace) if needs_names else ()
         if all(matches(trace, names) for matches in predicates):
             selected.append(trace)
+    return _with_traces(log, selected)
+
+
+def _with_traces(log: EventLog, traces) -> EventLog:
     return EventLog(
-        selected, attributes=log.attributes.copy(), extensions=log.extensions.copy(),
+        traces, attributes=log.attributes.copy(), extensions=log.extensions.copy(),
         omni_present=log.omni_present.copy(), classifiers=log.classifiers.copy(), properties=log.properties.copy(),
     )
+
+
+def _number(value) -> Decimal | None:
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
+def _select_events(log: EventLog, rules: tuple[FilterRule, ...]) -> EventLog:
+    prefixes = [rule.values[0] for rule in rules if rule.kind == "activity_prefix"]
+    lifecycles = {rule.values[0].strip().casefold() for rule in rules if rule.kind == "lifecycle"}
+    selected = []
+    for trace in log:
+        events = [event for event in trace
+                  if all(event["concept:name"].startswith(prefix) for prefix in prefixes)
+                  and (not lifecycles or lifecycles == {str(event.get("lifecycle:transition", "")).strip().casefold()})]
+        if events:
+            selected.append(Trace(events, attributes=trace.attributes.copy(), properties=trace.properties.copy()))
+    return _with_traces(log, selected)
+
+
+def _sequence(trace: Trace) -> tuple[str, ...]:
+    return tuple(event["concept:name"] for event in trace)
+
+
+def variant_frequencies(log: EventLog) -> Counter[tuple[str, ...]]:
+    return Counter(_sequence(trace) for trace in log if trace)
+
+
+def local_event_date(event) -> date:
+    value = event["time:timestamp"]
+    return value.date() if isinstance(value, datetime) else pd.Timestamp(value).date()
+
+
+def restore_xes_offsets(log: EventLog, path: Path) -> EventLog:
+    """Recover written local timestamps without mutating the PM4Py source log."""
+    open_file = gzip_open if path.name.casefold().endswith(".gz") else open
+    with open_file(path, "rb") as stream:
+        elements = iterparse(stream, events=("start", "end"))
+        _, root = next(elements)
+        traces = []
+        for action, node in elements:
+            if action != "end" or node.tag.rsplit("}", 1)[-1] != "trace":
+                continue
+            if len(traces) >= len(log):
+                raise ValueError("Isi XES berubah. Impor ulang file sumber.")
+            trace = log[len(traces)]
+            event_nodes = []
+            case_id = None
+            for child in node:
+                if child.tag.rsplit("}", 1)[-1] == "event":
+                    event_nodes.append(child)
+                elif child.get("key") == "concept:name":
+                    case_id = child.get("value")
+            if case_id != str(trace.attributes["concept:name"]) or len(event_nodes) != len(trace):
+                raise ValueError("Isi XES berubah. Impor ulang file sumber.")
+            events = []
+            for original, event_node in zip(trace, event_nodes, strict=True):
+                raw = next((item.get("value") for item in event_node if item.get("key") == "time:timestamp"), None)
+                if raw is None:
+                    raise ValueError("Timestamp asli tidak tersedia pada XES.")
+                local = datetime.fromisoformat(raw)
+                if _utc(local) != _utc(original["time:timestamp"]):
+                    raise ValueError("Timestamp XES berubah. Impor ulang file sumber.")
+                event = original.__copy__()
+                event["time:timestamp"] = local if local.tzinfo is not None else _utc(local)
+                events.append(event)
+            traces.append(Trace(events, attributes=trace.attributes.copy(), properties=trace.properties.copy()))
+            root.remove(node)
+        if len(traces) != len(log):
+            raise ValueError("Jumlah trace XES berubah. Impor ulang file sumber.")
+    return _with_traces(log, traces)
 
 
 def _duration_days(trace: Trace) -> float:
@@ -161,7 +272,7 @@ def profile_log(log: EventLog) -> ProcessProfile:
     for trace in log:
         if not trace:
             continue
-        names = tuple(event["concept:name"] for event in trace)
+        names = _sequence(trace)
         activities.update(names)
         starts[names[0]] += 1
         ends[names[-1]] += 1

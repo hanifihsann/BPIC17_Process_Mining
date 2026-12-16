@@ -17,7 +17,7 @@ from gui.main_window import MainWindow
 from gui.pages.process_discovery_page import PAGE_KEY, model_scope
 from main import setup_feature_pages
 from modules.data_loader import load_xes
-from modules.log_workspace import FilterRule, export_xes, filter_cases, profile_log
+from modules.log_workspace import FilterRule, export_xes, filter_cases, profile_log, restore_xes_offsets, variant_frequencies
 from modules.overview import calculate_overview
 from tests.verify_bpic17 import wait_until
 
@@ -44,6 +44,38 @@ def example_log() -> EventLog:
 
 
 class LogWorkspaceTests(unittest.TestCase):
+    def test_event_projection_numeric_range_and_top_variants(self):
+        log = example_log()
+        for trace, amount in zip(log, ("10000", "20000", "20000.01", "unknown"), strict=True):
+            trace.attributes["AMOUNT_REQ"] = amount
+            for event in trace:
+                event["lifecycle:transition"] = "COMPLETE" if event["concept:name"] == "Ship" else "START"
+        projected = filter_cases(log, (FilterRule("activity_prefix", ("S",)), FilterRule("lifecycle", ("complete",))))
+        self.assertEqual([len(trace) for trace in projected], [1, 1, 1, 1])
+        self.assertEqual(projected[0].attributes["AMOUNT_REQ"], "10000")
+        self.assertEqual([len(trace) for trace in log], [3, 2, 4, 3])
+        ranged = filter_cases(log, (FilterRule("trace_number", ("AMOUNT_REQ", "10000", "20000")),))
+        self.assertEqual([trace.attributes["concept:name"] for trace in ranged], ["north", "south"])
+        top = filter_cases(log, (FilterRule("top_variants", ("1",)),))
+        self.assertEqual(list(variant_frequencies(top).values()), [2])
+
+    def test_case_start_uses_written_offset_and_keeps_later_events(self):
+        xes = """<log><trace><string key="concept:name" value="boundary"/>
+          <event><string key="concept:name" value="A"/><date key="time:timestamp" value="2011-11-01T00:15:00+01:00"/></event>
+          <event><string key="concept:name" value="B"/><date key="time:timestamp" value="2011-12-01T00:15:00+01:00"/></event>
+          </trace></log>"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "boundary.xes")
+            path.write_text(xes, encoding="utf-8")
+            raw, _ = load_xes(path)
+            local = restore_xes_offsets(raw, path)
+            rules = (FilterRule("start_local_date", ("2011-11-01", "2011-11-30")),)
+            self.assertEqual(len(filter_cases(raw, rules)), 0)
+            selected = filter_cases(local, rules)
+            self.assertEqual([event["concept:name"] for event in selected[0]], ["A", "B"])
+            self.assertEqual(selected[0][1]["time:timestamp"].day, 1)
+            self.assertEqual(raw[0][1]["time:timestamp"].day, 30)
+
     def test_case_rules_preserve_trace_contents_and_order(self):
         log = example_log()
         cases = {
