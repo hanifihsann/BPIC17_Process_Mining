@@ -2,11 +2,11 @@
 
 Aplikasi desktop **process mining general-purpose** berbasis Python, PySide6, dan PM4Py. Impor event log XES untuk melihat peta proses, menelusuri varian dan case, memfilter log, lalu membangun dan mengevaluasi Petri net dari cakupan yang dipilih.
 
-- **Tahap 1 · BPI Challenge 2017** menganalisis proses pengajuan pinjaman melalui latihan 11.7 A–E, 11.15, 11.18, dan 11.22. Hasil latihan bisa ditelusuri hingga event bukti dan diekspor ke CSV.
-- **Tahap 2 · Sepsis Cases Event Log** mereproduksi Exercise 11.10. Alpha Miner dan Inductive Miner menghasilkan Petri net, lalu PM4Py memeriksa soundness dan menghitung empat metrik kualitas.
-- **Praktik UAS · BPI Challenge 2012** mencakup tujuh preset filter, ekspor sublog A.1, dan perbandingan tiga miner pada log yang sama. [Panduan UAS dan pembagian anggota](docs/uas_bpic2012.md)
+- **Praktik UAS · BPI Challenge 2012** mencakup tujuh preset filter, ekspor `BPIC2012_A.xes`, dan perbandingan Alpha, Heuristics, dan Inductive Miner.
+- **Tahap 1 · BPI Challenge 2017** mencakup latihan 11.7 A–E, 11.15, 11.18, dan 11.22 dengan bukti event dan ekspor CSV.
+- **Tahap 2 · Sepsis Cases Event Log** mereproduksi Exercise 11.10 dengan discovery Petri net, pemeriksaan soundness, dan empat metrik kualitas.
 
-[Mulai di Windows](#mulai-di-windows) · [Eksplorasi log umum](#eksplorasi-log-umum) · [Analisis BPIC17](#analisis-tahap-1--bpic17) · [Analisis Sepsis](#analisis-tahap-2--sepsis) · [Pembagian Tahap 2](#pembagian-tugas-tahap-2) · [Dokumentasi](#dokumentasi)
+[Mulai di Windows](#mulai-di-windows) · [Praktik UAS BPIC2012](#praktik-uas-bpic2012) · [Eksplorasi log umum](#eksplorasi-log-umum) · [Analisis BPIC17](#analisis-tahap-1--bpic17) · [Analisis Sepsis](#analisis-tahap-2--sepsis) · [Pengujian](#pengujian) · [Dokumentasi](#dokumentasi)
 
 [![Dashboard Studio dengan jumlah case, event, distribusi aktivitas, dan durasi Sepsis](docs/screenshots/sepsis_workspace_dashboard.png)](docs/screenshots/sepsis_workspace_dashboard.png)
 
@@ -30,6 +30,7 @@ Simpan dataset di folder `cases` atau lokasi lain yang mudah dicari. Folder `cas
 
 | File | Penggunaan | Sumber |
 |---|---|---|
+| `BPI_Challenge_2012.xes` | Log asli untuk praktik UAS. `BPIC2012_A.xes` dibuat melalui ekspor hasil A.1. | [BPI Challenge 2012 · 4TU.ResearchData](https://doi.org/10.4121/uuid:3926db30-f712-4394-aebc-75976070e91f) |
 | `BPI Challenge 2017.xes` | Latihan BPIC17 Tahap 1 | [BPI Challenge 2017 · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/bpi-challenge-2017) |
 | `Sepsis Cases - Event Log.xes` | Discovery dan evaluasi Exercise 11.10 | [Sepsis Cases · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/sepsis-cases-event-log) |
 
@@ -57,11 +58,27 @@ Satu *case* mewakili satu instans proses, seperti satu pengajuan pinjaman atau s
 
 Gunakan `Ctrl+O` untuk memilih XES, `Ctrl+1` hingga `Ctrl+5` untuk berpindah workspace, atau `Ctrl+Shift+B` untuk mengganti mode sidebar saat ruang mencukupi.
 
+## Praktik UAS BPIC2012
+
+Log asli yang diuji berisi **13.087 case, 262.200 event, 24 aktivitas unik, dan 4.366 varian**. Saat memulai dari clone baru, unduh dataset dari tabel di atas dan simpan di folder `cases`.
+
+| Bagian | Alur di aplikasi |
+|---|---|
+| **A · Filter dan bukti** | Impor log asli, buka **Event log → Filter**, pilih preset yang dikerjakan, lalu klik **Terapkan filter**. **Cakupan kerja** menunjukkan jumlah case, event, aktivitas unik, dan varian. Buka **Bukti jawaban** atau klik dua kali pada baris di **Case terpilih** untuk memeriksa trace di Case Explorer. |
+| **B · Discovery** | Impor `BPIC2012_A.xes`, buka **Analisis proses → Bandingkan model**, lalu klik **Temukan 3 model**. Tab **Petri net** menampilkan marking awal dan akhir. Tab **Struktur dan relasi** membandingkan place, transisi, arc, dan hubungan aktivitas yang disorot. |
+| **C · Evaluasi** | Pada halaman yang sama, klik **Evaluasi 3 model**. Tab **Kualitas** membandingkan soundness, fitness, precision, generalization, dan simplicity pada sublog yang sama. |
+
+Setelah **A.1**, klik **Ekspor XES aktif** dan simpan sebagai `BPIC2012_A.xes`. Impor berkas itu untuk **A.5**, lalu kembali ke log asli untuk **A.6–A.7**. Impor ulang `BPIC2012_A.xes` sebelum **B–C** agar ketiga miner memakai hasil A.1 yang berisi **60.849 event**.
+
+Pada sublog yang diuji, Inductive Miner menghasilkan model **Sound** dengan fitness **1,000000**. Gunakan tabel kualitas untuk membahas kelebihan dan trade-off ketiga model. [Hasil A–C dan langkah praktik](docs/uas_bpic2012.md) · [Pembagian tugas lima anggota](docs/uas_bpic2012.md#pembagian-lima-anggota)
+
+[![Perbandingan struktur tiga Petri net dari BPIC2012_A.xes](docs/screenshots/bpic2012_model_comparison.png)](docs/screenshots/bpic2012_model_comparison.png)
+
 ## Eksplorasi log umum
 
 1. Impor file lalu buka **Peta dan varian → Peta alur**. Panah menghubungkan dua event yang berturut-turut pada case yang sama. Pilih **Frekuensi** atau **Jeda rata-rata** untuk mengurutkan dan menebalkan jalur. Batas tampilan aktivitas dan jalur hanya mengatur kanvas.
 2. Pilih aktivitas atau jalur di peta untuk membuka rincian dan menambahkannya ke filter. Di tab **Varian**, cari urutan aktivitas, lihat jumlah dan cakupan case, lalu buka contoh case atau pilih **Filter varian ini**.
-3. Buka **Filter** untuk menggabungkan aturan aktivitas, titik awal/akhir, hubungan langsung atau berurutan, tanggal UTC, durasi, atribut event/trace, dan varian. Klik **Terapkan filter** untuk membuka tab **Case terpilih** yang memuat Case ID, jumlah event, dan durasi. Cari Case ID atau klik dua kali pada baris untuk melihat trace lengkap di **Case Explorer**. Semua aturan harus cocok dan setiap case terpilih membawa seluruh event aslinya.
+3. Di **Filter**, gunakan prefix aktivitas atau lifecycle untuk memilih event. Gabungkan aturan case berdasarkan aktivitas, titik awal/akhir, hubungan antaraktivitas, tanggal, durasi, atribut, atau varian untuk memilih trace yang lolos dari cakupan event tersebut. Klik **Terapkan filter** untuk melihat Case ID, jumlah event, dan durasi. Klik dua kali pada baris untuk membuka trace di **Case Explorer**.
 4. Gunakan **Cakupan kerja** untuk membandingkan jumlah case/event terhadap log sumber. **Discovery** dan **Model Quality** berikutnya memakai log aktif. **Ekspor XES aktif** menyimpan pilihan sebagai file baru. **Pulihkan log lengkap** mengembalikan cakupan sumber.
 
 Jeda adalah selisih timestamp dua event berturut-turut. Peta mengabaikan selisih negatif saat menghitung rata-rata jeda. Jika kombinasi aturan tidak memilih case berisi event, rapikan aturannya. Cakupan yang sedang aktif tertulis pada header.
@@ -105,7 +122,7 @@ Pulihkan log lengkap di **Filter** jika indikator dataset menunjukkan **Terfilte
 2. Periksa Petri net dan buka **Inspector** untuk melihat jumlah case/event, parameter, versi PM4Py, dan waktu discovery. Lingkaran adalah *place*, kotak adalah transisi, panah adalah *arc*, dan **Awal/Akhir** menunjukkan marking. Simbol `τ` menandai transisi tak terlihat.
 3. Gunakan **Pas layar** untuk melihat seluruh model, atau perbesar untuk membaca label aktivitas. Tombol **Ekspor** menyimpan diagram dalam PNG atau SVG.
 4. Klik **Evaluasi model**. Halaman **Model Quality** menampilkan soundness, fitness, precision, generalization, dan simplicity. Klik **Ekspor CSV** jika ingin menyimpan hasil dan konfigurasi yang dipakai.
-5. Kembali ke **Process Discovery**, pilih **Inductive Miner**, dan pastikan **Noise threshold = 0,00**. Ulangi discovery dan evaluasi. Simpan hasil Alpha sebelum mengganti miner karena aplikasi menampilkan satu model aktif setiap saat.
+5. Simpan hasil Alpha, lalu kembali ke **Process Discovery** dan pilih **Inductive Miner** dengan **Noise threshold = 0,00**. Ulangi discovery dan evaluasi. Halaman **Process Discovery** dan **Model Quality** berfokus pada model yang sedang aktif. Gunakan **Bandingkan model** untuk membuka ketiga miner dalam satu sesi.
 
 [![Petri net Alpha Miner pada Sepsis dengan marking awal dan akhir serta detail eksperimen](docs/screenshots/sepsis_alpha.png)](docs/screenshots/sepsis_alpha.png)
 
@@ -145,6 +162,7 @@ Pada Inductive, `N/A` berarti PM4Py belum menghasilkan putusan soundness dalam b
 ```powershell
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m tests.verify_bpic2012 ".\cases\BPI_Challenge_2012.xes"
 .\.venv\Scripts\python.exe -m tests.verify_bpic17 ".\cases\BPI Challenge 2017.xes"
 .\.venv\Scripts\python.exe -m tests.verify_sepsis ".\cases\Sepsis Cases - Event Log.xes" --artifacts ".\data\uji-sepsis"
 .\.venv\Scripts\python.exe -m tests.verify_studio_layout ".\cases\Sepsis Cases - Event Log.xes" ".\data\uji-studio"
@@ -158,6 +176,7 @@ Versi yang diuji adalah **Python 3.13**, **PySide6 6.11.3**, **PM4Py 2.7.23.13**
 |---|---|
 | Berkas tidak terlihat di dialog impor | Pastikan file berakhiran `.xes` atau `.xes.gz`. Pilih arsip gzip langsung melalui **Import Dataset**. |
 | Tombol discovery belum aktif | Tunggu impor selesai dan pastikan atribut wajib valid. Periksa nama dataset aktif pada header. |
+| Preset A.5 belum muncul | Simpan hasil A.1 dengan nama `BPIC2012_A.xes`, lalu impor berkas tersebut sebagai log sumber. |
 | Preset BPIC17 tidak aktif setelah mengimpor Sepsis | Baca pesan aktivitas yang dibutuhkan preset. Gunakan **Analisis proses** untuk discovery dan evaluasi Sepsis. |
 | Hasil sebelumnya hilang setelah mengganti dataset atau pengaturan model | Jalankan kembali analisis dengan dataset dan pengaturan aktif. Ekspor hasil yang ingin disimpan sebelum mengganti model. |
 | Diagram terlalu padat | Gunakan **Perbesar**, pemilih aktivitas, atau ekspor SVG agar diagram tetap terbaca saat diperbesar. |
@@ -178,6 +197,7 @@ Versi yang diuji adalah **Python 3.13**, **PySide6 6.11.3**, **PM4Py 2.7.23.13**
 
 | Dokumen | Isi |
 |---|---|
+| [Panduan UAS BPIC2012](docs/uas_bpic2012.md) | Urutan praktik, hasil A–C, dan pembagian tugas lima anggota |
 | [Instruksi resmi Tahap 2](docs/Instruksi_Proyek_Tahap_2_Sepsis_PM4Py.md) | Ketentuan Exercise 11.10, fitur wajib, dan rubrik |
 | [Revisi Tahap 1](docs/revisi_tahap1.md) | Perubahan antarmuka dan kompatibilitas impor beserta bukti regresi BPIC17 |
 | [Eksperimen Tahap 2](docs/tahap2.md) | Protokol, konfigurasi, hasil log penuh dan subset, serta cara reproduksi |
