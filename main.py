@@ -18,6 +18,7 @@ def setup_feature_pages(window: MainWindow) -> None:
     from gui.pages.exercise_115_118_page import Exercise115118Page
     from gui.pages.process_discovery_page import ProcessDiscoveryPage
     from gui.pages.model_quality_page import ModelQualityPage
+    from gui.pages.model_comparison_page import ModelComparisonPage
     from gui.pages.log_explorer_page import LogExplorerPage
     from gui.pages.log_filters_page import LogFiltersPage
     from modules import exercise_117, exercise_115_118, exercise_1122
@@ -34,6 +35,7 @@ def setup_feature_pages(window: MainWindow) -> None:
     discovery.evaluation_requested.connect(quality.open_evaluation)
     window.install_page("process_discovery", discovery)
     window.install_page("model_quality", quality)
+    window.install_page("model_comparison", ModelComparisonPage(window))
 
     # Hasta: Exercises 11.15 and 11.18
     ex115118_page = Exercise115118Page()

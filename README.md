@@ -4,6 +4,7 @@ Aplikasi desktop **process mining general-purpose** berbasis Python, PySide6, da
 
 - **Tahap 1 · BPI Challenge 2017** menganalisis proses pengajuan pinjaman melalui latihan 11.7 A–E, 11.15, 11.18, dan 11.22. Hasil latihan bisa ditelusuri hingga event bukti dan diekspor ke CSV.
 - **Tahap 2 · Sepsis Cases Event Log** mereproduksi Exercise 11.10. Alpha Miner dan Inductive Miner menghasilkan Petri net, lalu PM4Py memeriksa soundness dan menghitung empat metrik kualitas.
+- **Praktik UAS · BPI Challenge 2012** mencakup tujuh preset filter, ekspor sublog A.1, dan perbandingan tiga miner pada log yang sama. [Panduan UAS dan pembagian anggota](docs/uas_bpic2012.md)
 
 [Mulai di Windows](#mulai-di-windows) · [Eksplorasi log umum](#eksplorasi-log-umum) · [Analisis BPIC17](#analisis-tahap-1--bpic17) · [Analisis Sepsis](#analisis-tahap-2--sepsis) · [Pembagian Tahap 2](#pembagian-tugas-tahap-2) · [Dokumentasi](#dokumentasi)
 
@@ -48,7 +49,7 @@ Buka **Event log → Import Dataset → Pilih file XES**. Setelah validasi berha
 |---|---|
 | **Dashboard** · Home | Lihat jumlah case, event, aktivitas unik, rata-rata durasi, dan grafik dataset aktif. |
 | **Event log** · Data | Impor XES, baca statistik dan atribut, telusuri case, lihat **Peta dan varian**, susun **Filter**, atau ekspor log aktif. |
-| **Analisis proses** · Proses | Jalankan **Process Discovery**, periksa Petri net, dan hitung metrik di **Model Quality**. |
+| **Analisis proses** · Proses | Jalankan **Process Discovery** dan **Model Quality** untuk satu model, atau buka **Bandingkan model** untuk ketiga miner. |
 | **Latihan BPIC17** · BPIC17 | Jalankan tiga panel yang mencakup empat nomor exercise dan delapan butir jawaban. |
 | **Ekspor hasil** · Ekspor | Simpan ringkasan latihan dan daftar case beserta bukti. Ekspor model tersedia di **Process Discovery**, sedangkan hasil evaluasi tersedia di **Model Quality**. |
 
@@ -139,7 +140,7 @@ Pada Inductive, `N/A` berarti PM4Py belum menghasilkan putusan soundness dalam b
 
 ## Pengujian
 
-**100 tes otomatis lulus.** Verifikasi mencakup filter yang mempertahankan trace asli, peta, varian, ekspor dan impor ulang XES, pergantian dataset, serta analisis BPIC17 dan Sepsis. Audit akademis mereproduksi sembilan konfigurasi discovery dan evaluasi Sepsis dengan pemanggilan PM4Py langsung. [Audit teknis dan akademis](docs/audit/AUDIT_REPORT.md)
+**102 tes otomatis lulus.** Verifikasi praktik BPIC2012 mencakup ketujuh filter, ekspor dan impor ulang `BPIC2012_A.xes`, serta discovery dan evaluasi ketiga miner melalui antarmuka aplikasi. Audit sebelumnya juga mereproduksi sembilan konfigurasi Sepsis dengan pemanggilan PM4Py langsung. [Pengujian BPIC2012](docs/uas_bpic2012.md#pengujian-ulang) · [Audit teknis dan akademis](docs/audit/AUDIT_REPORT.md)
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip check
