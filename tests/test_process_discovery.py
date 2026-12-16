@@ -4,6 +4,7 @@ import csv
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -17,10 +18,11 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 
 from gui.app_state import ActiveDataset
 from gui.main_window import MainWindow
+from gui.pages.model_comparison_page import PAGE_KEY as COMPARISON
 from gui.pages.process_discovery_page import PAGE_KEY, QUALITY_KEY, ModelPanel
 from main import setup_feature_pages
 from modules.process_discovery import (
-    MINERS, _soundness_result, discover_model, discover_process_models, evaluate_model, prepare_log,
+    MINERS, _soundness_result, discover_model, discover_process_models, evaluate_model, prepare_log, retry_soundness,
 )
 
 
@@ -78,6 +80,19 @@ class DiscoveryTests(unittest.TestCase):
         }
         for key, value in expected.items():
             self.assertAlmostEqual(result.metrics[key]["value"], value)
+
+    def test_soundness_retry_can_be_stopped_and_then_completed(self):
+        model = discover_model(prepare_log(fixture(), "complete"), MINERS[2])
+        result = evaluate_model(model, soundness_timeout=0.001)
+        stop_after_start = iter((False, True))
+        stopped = retry_soundness(result, lambda: next(stop_after_start))
+        self.assertEqual(stopped.metrics["soundness"]["outcome"], "CANCELLED")
+        recovered = retry_soundness(stopped, lambda: False)
+        self.assertEqual(recovered.metrics["soundness"]["outcome"], "SOUND")
+        self.assertEqual(result.metrics["soundness"]["outcome"], "TIMEOUT")
+        self.assertIs(recovered.model, model)
+        for name in ("fitness", "precision", "generalization", "simplicity"):
+            self.assertIs(recovered.metrics[name], result.metrics[name])
 
     def test_pm4py_soundness_and_quality_metrics_are_reported(self):
         result = discover_process_models(fixture())
@@ -199,6 +214,64 @@ class DiscoveryGuiTests(unittest.TestCase):
             page.run_button.click()
             self.wait_for(lambda: not window.busy)
             self.assertTrue(window.state.has_result(PAGE_KEY))
+        finally:
+            explorer = window._page_widgets["case_explorer"]
+            self.wait_for(lambda: not window.busy and not explorer.is_indexing())
+            window.close()
+            window.deleteLater()
+
+    def test_comparison_retries_only_pending_soundness(self):
+        window = MainWindow()
+        setup_feature_pages(window)
+        window.show()
+        comparison = window._page_widgets[COMPARISON]
+        log = fixture()
+        window.state.activate(ActiveDataset(log, {
+            "file_name": "fixture.xes", "case_count": len(log), "event_count": sum(map(len, log)),
+        }, {}))
+        window.navigate(COMPARISON)
+        try:
+            comparison.discover_button.click()
+            self.wait_for(lambda: not window.busy)
+            comparison.tabs.setCurrentIndex(1)
+            for row in range(comparison.activity_picker.count()):
+                item = comparison.activity_picker.item(row)
+                if item.text() in {"A", "B"}:
+                    item.setSelected(True)
+            comparison.relate_button.click()
+            self.wait_for(lambda: not window.busy)
+            self.assertEqual(comparison.relations.model().index(0, 0).data(), "A / B")
+
+            def force_timeout(model, progress):
+                result = evaluate_model(model, progress)
+                if model.name != MINERS[2]:
+                    return result
+                soundness = {
+                    "status": "N/A", "outcome": "TIMEOUT", "value": None,
+                    "diagnostics": None, "error": "Timeout pengujian",
+                }
+                return replace(result, metrics={**result.metrics, "soundness": soundness})
+
+            with patch("gui.pages.model_comparison_page.evaluate_model", side_effect=force_timeout):
+                comparison.evaluate_button.click()
+                self.wait_for(lambda: not window.busy, timeout_ms=60_000)
+            self.assertTrue(comparison.retry_button.isVisible())
+            comparison.retry_button.click()
+            comparison.stop_button.click()
+            self.wait_for(lambda: not window.busy, timeout_ms=30_000)
+            self.assertTrue(comparison.retry_button.isVisible())
+            self.assertTrue(comparison.stop_button.isHidden())
+            before = comparison._evaluations.copy()
+            with patch("gui.pages.model_comparison_page.retry_soundness", wraps=retry_soundness) as retry:
+                comparison.retry_button.click()
+                self.assertTrue(comparison.stop_button.isVisible())
+                self.wait_for(lambda: not window.busy, timeout_ms=30_000)
+                retry.assert_called_once()
+                self.assertIs(retry.call_args.args[0], before[MINERS[2]])
+            self.assertTrue(comparison.retry_button.isHidden())
+            self.assertEqual(comparison.quality.model().index(0, 3).data(), "Sound")
+            self.assertIs(comparison._evaluations[MINERS[0]], before[MINERS[0]])
+            self.assertIs(comparison._evaluations[MINERS[2]].metrics["fitness"], before[MINERS[2]].metrics["fitness"])
         finally:
             explorer = window._page_widgets["case_explorer"]
             self.wait_for(lambda: not window.busy and not explorer.is_indexing())

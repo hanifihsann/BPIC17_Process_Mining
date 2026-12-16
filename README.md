@@ -2,7 +2,7 @@
 
 Aplikasi desktop **process mining general-purpose** berbasis Python, PySide6, dan PM4Py. Impor event log XES untuk melihat peta proses, menelusuri varian dan case, memfilter log, lalu membangun dan mengevaluasi Petri net dari cakupan yang dipilih.
 
-- **Praktik UAS · BPI Challenge 2012** mencakup tujuh preset filter, ekspor `BPIC2012_A.xes`, dan perbandingan Alpha, Heuristics, dan Inductive Miner.
+- **Praktik UAS · BPI Challenge 2012** memakai tujuh skenario filter umum, ekspor `BPIC2012_A.xes`, dan perbandingan Alpha, Heuristics, dan Inductive Miner.
 - **Tahap 1 · BPI Challenge 2017** mencakup latihan 11.7 A–E, 11.15, 11.18, dan 11.22 dengan bukti event dan ekspor CSV.
 - **Tahap 2 · Sepsis Cases Event Log** mereproduksi Exercise 11.10 dengan discovery Petri net, pemeriksaan soundness, dan empat metrik kualitas.
 
@@ -34,7 +34,7 @@ Simpan dataset di folder `cases` atau lokasi lain yang mudah dicari. Folder `cas
 | `BPI Challenge 2017.xes` | Latihan BPIC17 Tahap 1 | [BPI Challenge 2017 · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/bpi-challenge-2017) |
 | `Sepsis Cases - Event Log.xes` | Discovery dan evaluasi Exercise 11.10 | [Sepsis Cases · rekaman dataset TU Eindhoven](https://research.tue.nl/p/en/datasets/sepsis-cases-event-log) |
 
-XES dari proses apa pun bisa digunakan di **Dashboard, Overview, Case Explorer, Peta dan varian, Filter, Process Discovery, dan Model Quality**. Struktur yang diperlukan mencakup `concept:name` pada trace untuk **Case ID**, `concept:name` pada event untuk **aktivitas**, dan `time:timestamp` pada event untuk **waktu kejadian**. Atribut lifecycle dan resource bersifat opsional untuk fitur umum. Preset BPIC17 memeriksa keberadaan aktivitas yang disyaratkan oleh soal.
+XES dari proses apa pun bisa digunakan di **Dashboard, Overview, Case Explorer, Peta dan varian, Filter, Process Discovery, Model Quality, dan Bandingkan model**. Struktur yang diperlukan mencakup `concept:name` pada trace untuk **Case ID**, `concept:name` pada event untuk **aktivitas**, dan `time:timestamp` pada event untuk **waktu kejadian**. Atribut lifecycle dan resource bersifat opsional untuk fitur umum. Preset BPIC17 memeriksa keberadaan aktivitas yang disyaratkan oleh soal.
 
 ### 3. Jalankan dan impor
 
@@ -64,8 +64,8 @@ Log asli yang diuji berisi **13.087 case, 262.200 event, 24 aktivitas unik, dan 
 
 | Bagian | Alur di aplikasi |
 |---|---|
-| **A · Filter dan bukti** | Impor log asli, buka **Event log → Filter**, pilih preset yang dikerjakan, lalu klik **Terapkan filter**. **Cakupan kerja** menunjukkan jumlah case, event, aktivitas unik, dan varian. Buka **Bukti jawaban** atau klik dua kali pada baris di **Case terpilih** untuk memeriksa trace di Case Explorer. |
-| **B · Discovery** | Impor `BPIC2012_A.xes`, buka **Analisis proses → Bandingkan model**, lalu klik **Temukan 3 model**. Tab **Petri net** menampilkan marking awal dan akhir. Tab **Struktur dan relasi** membandingkan place, transisi, arc, dan hubungan aktivitas yang disorot. |
+| **A · Filter dan bukti** | Impor log asli, buka **Event log → Filter**, susun aturan, lalu klik **Terapkan filter**. **Cakupan kerja** menunjukkan jumlah case, event, aktivitas unik, dan varian. Gunakan **Analisis hasil** untuk menghitung jawaban dan **Case terpilih** untuk membuka trace di Case Explorer. |
+| **B · Discovery** | Impor `BPIC2012_A.xes`, buka **Analisis proses → Bandingkan model**, lalu klik **Temukan 3 model**. Tab **Petri net** menampilkan marking awal dan akhir. Di **Struktur dan relasi**, pilih aktivitas dan klik **Analisis relasi dan sorot**. |
 | **C · Evaluasi** | Pada halaman yang sama, klik **Evaluasi 3 model**. Tab **Kualitas** membandingkan soundness, fitness, precision, generalization, dan simplicity pada sublog yang sama. |
 
 Setelah **A.1**, klik **Ekspor XES aktif** dan simpan sebagai `BPIC2012_A.xes`. Impor berkas itu untuk **A.5**, lalu kembali ke log asli untuk **A.6–A.7**. Impor ulang `BPIC2012_A.xes` sebelum **B–C** agar ketiga miner memakai hasil A.1 yang berisi **60.849 event**.
@@ -79,7 +79,8 @@ Pada sublog yang diuji, Inductive Miner menghasilkan model **Sound** dengan fitn
 1. Impor file lalu buka **Peta dan varian → Peta alur**. Panah menghubungkan dua event yang berturut-turut pada case yang sama. Pilih **Frekuensi** atau **Jeda rata-rata** untuk mengurutkan dan menebalkan jalur. Batas tampilan aktivitas dan jalur hanya mengatur kanvas.
 2. Pilih aktivitas atau jalur di peta untuk membuka rincian dan menambahkannya ke filter. Di tab **Varian**, cari urutan aktivitas, lihat jumlah dan cakupan case, lalu buka contoh case atau pilih **Filter varian ini**.
 3. Di **Filter**, gunakan prefix aktivitas atau lifecycle untuk memilih event. Gabungkan aturan case berdasarkan aktivitas, titik awal/akhir, hubungan antaraktivitas, tanggal, durasi, atribut, atau varian untuk memilih trace yang lolos dari cakupan event tersebut. Klik **Terapkan filter** untuk melihat Case ID, jumlah event, dan durasi. Klik dua kali pada baris untuk membuka trace di **Case Explorer**.
-4. Gunakan **Cakupan kerja** untuk membandingkan jumlah case/event terhadap log sumber. **Discovery** dan **Model Quality** berikutnya memakai log aktif. **Ekspor XES aktif** menyimpan pilihan sebagai file baru. **Pulihkan log lengkap** mengembalikan cakupan sumber.
+4. Gunakan **Cakupan kerja** untuk membandingkan log aktif dengan sumber. **Analisis hasil** menghitung case dengan atau tanpa aktivitas, menunjukkan aktivitas yang hilang, dan menemukan case dengan event setelah tanggal tertentu. Buka baris case untuk menelusuri buktinya di **Case Explorer**.
+5. **Discovery**, **Model Quality**, dan **Bandingkan model** memakai log aktif. Pada perbandingan model, pilih dua aktivitas atau lebih untuk melihat relasi dan menyorot transisinya. **Ekspor XES aktif** menyimpan log pilihan, sedangkan **Pulihkan log lengkap** mengembalikan cakupan sumber.
 
 Jeda adalah selisih timestamp dua event berturut-turut. Peta mengabaikan selisih negatif saat menghitung rata-rata jeda. Jika kombinasi aturan tidak memilih case berisi event, rapikan aturannya. Cakupan yang sedang aktif tertulis pada header.
 
@@ -157,7 +158,7 @@ Pada Inductive, `N/A` berarti PM4Py belum menghasilkan putusan soundness dalam b
 
 ## Pengujian
 
-**102 tes otomatis lulus.** Verifikasi praktik BPIC2012 mencakup ketujuh filter, ekspor dan impor ulang `BPIC2012_A.xes`, serta discovery dan evaluasi ketiga miner melalui antarmuka aplikasi. Audit sebelumnya juga mereproduksi sembilan konfigurasi Sepsis dengan pemanggilan PM4Py langsung. [Pengujian BPIC2012](docs/uas_bpic2012.md#pengujian-ulang) · [Audit teknis dan akademis](docs/audit/AUDIT_REPORT.md)
+Verifikasi praktik BPIC2012 mencakup ketujuh filter umum, analisis hasil, ekspor dan impor ulang `BPIC2012_A.xes`, serta discovery, pemeriksaan relasi, dan evaluasi ketiga miner melalui antarmuka aplikasi. Audit sebelumnya juga mereproduksi sembilan konfigurasi Sepsis dengan pemanggilan PM4Py langsung. [Pengujian BPIC2012](docs/uas_bpic2012.md#pengujian-ulang) · [Audit teknis dan akademis](docs/audit/AUDIT_REPORT.md)
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip check
@@ -176,7 +177,8 @@ Versi yang diuji adalah **Python 3.13**, **PySide6 6.11.3**, **PM4Py 2.7.23.13**
 |---|---|
 | Berkas tidak terlihat di dialog impor | Pastikan file berakhiran `.xes` atau `.xes.gz`. Pilih arsip gzip langsung melalui **Import Dataset**. |
 | Tombol discovery belum aktif | Tunggu impor selesai dan pastikan atribut wajib valid. Periksa nama dataset aktif pada header. |
-| Preset A.5 belum muncul | Simpan hasil A.1 dengan nama `BPIC2012_A.xes`, lalu impor berkas tersebut sebagai log sumber. |
+| Hasil A.5 berbeda dari panduan | Impor `BPIC2012_A.xes`. Gabungkan aturan **Dimulai dengan** `A_SUBMITTED` dan **Diakhiri dengan** `A_DECLINED`. |
+| Soundness menampilkan **N/A · Timeout** | Gunakan **Ulangi soundness tanpa batas waktu** untuk memeriksa kembali model yang belum memiliki status. |
 | Preset BPIC17 tidak aktif setelah mengimpor Sepsis | Baca pesan aktivitas yang dibutuhkan preset. Gunakan **Analisis proses** untuk discovery dan evaluasi Sepsis. |
 | Hasil sebelumnya hilang setelah mengganti dataset atau pengaturan model | Jalankan kembali analisis dengan dataset dan pengaturan aktif. Ekspor hasil yang ingin disimpan sebelum mengganti model. |
 | Diagram terlalu padat | Gunakan **Perbesar**, pemilih aktivitas, atau ekspor SVG agar diagram tetap terbaca saat diperbesar. |
