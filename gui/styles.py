@@ -106,20 +106,26 @@ QLabel#heroText { color: $brand_muted; font-size: 13px; }
 QLabel#heroValue { color: $brand_text; font-size: 26px; font-weight: 700; }
 QLabel#eventLabel { color: $ink; background: $selection; padding: 4px 8px; border-radius: 4px; font-weight: 600; }
 QScrollArea#importScroll, QScrollArea#modelQualityScroll, QScrollArea#dashboardScroll { border: none; }
-QScrollArea#modelInspectorScroll, QScrollArea#logWorkspaceScroll, QWidget#logWorkspaceBody {
+QScrollArea#modelInspectorScroll, QScrollArea#logWorkspaceScroll, QWidget#logWorkspaceBody,
+QScrollArea#modelComparisonScroll, QWidget#modelComparisonBody {
     border: none; background: $canvas;
 }
 QFrame#scopeSummary { background: $inset; border-radius: 6px; }
-QScrollArea#logWorkspaceScroll QScrollBar:vertical {
+QScrollArea#logWorkspaceScroll QScrollBar:vertical, QScrollArea#modelComparisonScroll QScrollBar:vertical {
     width: 10px; background: $inset; margin: 0;
 }
-QScrollArea#logWorkspaceScroll QScrollBar::handle:vertical {
+QScrollArea#logWorkspaceScroll QScrollBar::handle:vertical,
+QScrollArea#modelComparisonScroll QScrollBar::handle:vertical {
     background: $border; min-height: 26px; border-radius: 4px;
 }
 QScrollArea#logWorkspaceScroll QScrollBar::add-line:vertical,
-QScrollArea#logWorkspaceScroll QScrollBar::sub-line:vertical { height: 0; }
+QScrollArea#logWorkspaceScroll QScrollBar::sub-line:vertical,
+QScrollArea#modelComparisonScroll QScrollBar::add-line:vertical,
+QScrollArea#modelComparisonScroll QScrollBar::sub-line:vertical { height: 0; }
 QScrollArea#logWorkspaceScroll QScrollBar::add-page:vertical,
-QScrollArea#logWorkspaceScroll QScrollBar::sub-page:vertical { background: transparent; }
+QScrollArea#logWorkspaceScroll QScrollBar::sub-page:vertical,
+QScrollArea#modelComparisonScroll QScrollBar::add-page:vertical,
+QScrollArea#modelComparisonScroll QScrollBar::sub-page:vertical { background: transparent; }
 QPushButton, QToolButton {
     background: $surface; color: $ink; border: 1px solid $border;
     border-radius: 5px; padding: 5px 9px;
@@ -157,17 +163,21 @@ QAbstractSpinBox::up-arrow { image: url("$up"); width: 12px; height: 12px; }
 QComboBox QAbstractItemView { background: $surface; color: $ink; selection-background-color: $selection; selection-color: $ink; }
 QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: $focus; }
 QLineEdit:disabled { background: $inset; color: $muted; }
-QTableView, QTreeWidget, QListWidget#filterRules {
+QTableView, QTreeWidget, QListWidget#filterRules, QListWidget#relationActivities {
     color: $ink; background: $surface; alternate-background-color: $alternate;
     border: 1px solid $border; gridline-color: $inset;
     selection-background-color: $selection; selection-color: $ink;
 }
 QListWidget#filterRules { border-radius: 6px; }
 QListWidget#filterRules::item { padding: 9px 8px; border-bottom: 1px solid $border; }
+QListWidget#relationActivities::item { padding: 3px 8px; }
+QListWidget#relationActivities::item:selected { background: $selection; color: $ink; font-weight: 600; }
 QHeaderView::section {
     color: $muted; background: $inset; border: 0; border-bottom: 1px solid $border;
     padding: 4px 8px; font-weight: 600;
 }
+QTableView#comparisonMatrix::item { padding: 5px 9px; }
+QTableView#comparisonMatrix QHeaderView::section { padding: 7px 9px; color: $ink; }
 QTabWidget::pane { background: $canvas; border: 0; border-top: 1px solid $border; }
 QTabBar::tab {
     background: transparent; color: $muted; padding: 6px 10px; margin-right: 2px;

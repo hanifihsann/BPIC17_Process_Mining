@@ -29,37 +29,45 @@ class ActivityAnalysis:
 def activity_relations(model: DiscoveredModel, labels: tuple[str, ...]) -> ActivityAnalysis:
     """Check reachable ordering and simultaneous enabling, with a marking limit."""
     predecessors = defaultdict(set)
-    seen = {model.initial}
-    pending = deque([model.initial])
+    # PM4Py hashes markings by place alone. Include token counts for nets that can accumulate tokens.
+    initial_key = frozenset(model.initial.items())
+    seen = {initial_key}
+    pending = deque([(model.initial, initial_key)])
     parallel = set()
     starts_by_label = defaultdict(set)
     ends_by_label = defaultdict(set)
     present = {transition.label for transition in model.net.transitions}
+    selected_labels = set(labels)
+    all_present = selected_labels <= present
     truncated = False
     jointly_enabled = False
     while pending:
-        marking = pending.popleft()
+        marking, current_key = pending.popleft()
         enabled = semantics.enabled_transitions(model.net, marking)
-        focus = [transition for transition in enabled if transition.label in labels]
-        if not jointly_enabled:
-            by_label = [[transition for transition in focus if transition.label == label] for label in labels]
-            jointly_enabled = any(_jointly_enabled(marking, *selection) for selection in product(*by_label))
+        focus = [transition for transition in enabled if transition.label in selected_labels]
+        if all_present and not jointly_enabled:
+            by_label = defaultdict(list)
+            for transition in focus:
+                by_label[transition.label].append(transition)
+            if len(by_label) == len(selected_labels):
+                jointly_enabled = any(_jointly_enabled(marking, *selection) for selection in product(*by_label.values()))
         for first, second in combinations(focus, 2):
             if first.label != second.label and _jointly_enabled(marking, first, second):
                 parallel.add(frozenset((first.label, second.label)))
         for transition in enabled:
             target = semantics.execute(transition, model.net, marking)
-            if transition.label in labels:
-                starts_by_label[transition.label].add(marking)
-            if target not in seen:
+            target_key = frozenset(target.items())
+            if transition.label in selected_labels:
+                starts_by_label[transition.label].add(current_key)
+            if target_key not in seen:
                 if len(seen) == MARKING_LIMIT:
                     truncated = True
                     continue
-                seen.add(target)
-                pending.append(target)
-            if transition.label in labels:
-                ends_by_label[transition.label].add(target)
-            predecessors[target].add(marking)
+                seen.add(target_key)
+                pending.append((target, target_key))
+            if transition.label in selected_labels:
+                ends_by_label[transition.label].add(target_key)
+            predecessors[target_key].add(current_key)
 
     def prior_markings(label):
         visited = set(starts_by_label[label])

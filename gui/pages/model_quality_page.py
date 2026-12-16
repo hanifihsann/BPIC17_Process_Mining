@@ -1,6 +1,7 @@
 """Soundness and four PM4Py quality metrics for the displayed discovery run."""
 
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtGui import QColor, QPainter
@@ -13,7 +14,10 @@ from gui.pages.process_discovery_page import PAGE_KEY, QUALITY_KEY, model_contex
 from gui.styles import LIGHT, Theme
 from gui.widgets.workbench import plain_label, section
 from modules.export_csv import export_model_evaluation
-from modules.process_discovery import METRICS, SOUNDNESS_LABELS, SOUNDNESS_TIMEOUT_SECONDS, ModelEvaluation, evaluate_model
+from modules.process_discovery import (
+    METRICS, RETRYABLE_SOUNDNESS, SOUNDNESS_LABELS, SOUNDNESS_TIMEOUT_SECONDS,
+    ModelEvaluation, evaluate_model, retry_soundness,
+)
 
 
 class ScoreTrack(QWidget):
@@ -52,6 +56,7 @@ class ModelQualityPage(QScrollArea):
         self.host = host
         self._evaluation = None
         self._running = False
+        self._retry_stop = None
         page = QWidget()
         page.setObjectName("modelQuality")
         self.setWidget(page)
@@ -90,6 +95,10 @@ class ModelQualityPage(QScrollArea):
         ))
         self.soundness_error = plain_label("", "discoveryError")
         correctness.addWidget(self.soundness_error)
+        self.retry_button = secondary_button("Ulangi soundness tanpa batas waktu", self._retry_soundness)
+        self.stop_button = secondary_button("Hentikan pemeriksaan", self._stop_retry)
+        correctness.addWidget(self.retry_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        correctness.addWidget(self.stop_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self.diagnostics = QPlainTextEdit()
         self.diagnostics.setReadOnly(True)
         self.diagnostics.setAccessibleName("Diagnostik soundness PM4Py")
@@ -135,6 +144,7 @@ class ModelQualityPage(QScrollArea):
         host.state.dataset_changed.connect(self._dataset_changed)
         host.task_started.connect(self._task_started)
         host.task_failed.connect(self._task_failed)
+        host.shutdown_requested.connect(self._stop_retry)
         host.operations_available.connect(self._sync)
         self.progress_changed.connect(self._show_progress, Qt.ConnectionType.QueuedConnection)
         self._render()
@@ -152,8 +162,16 @@ class ModelQualityPage(QScrollArea):
     def _sync(self, ready: bool) -> None:
         self.run_button.setEnabled(ready and self._model() is not None)
         self.export_button.setEnabled(ready and self._evaluation is not None)
+        retrying = self._retry_stop is not None
+        soundness = self._evaluation.metrics["soundness"] if self._evaluation else None
+        self.retry_button.setVisible(not retrying and soundness is not None and soundness["outcome"] in RETRYABLE_SOUNDNESS)
+        self.retry_button.setEnabled(ready)
+        self.stop_button.setVisible(retrying)
+        self.stop_button.setEnabled(retrying and not self._retry_stop.is_set())
 
     def _dataset_changed(self, _dataset) -> None:
+        self._stop_retry()
+        self._retry_stop = None
         self._render()
 
     @Slot(str)
@@ -219,6 +237,31 @@ class ModelQualityPage(QScrollArea):
                 lambda _: evaluate_model(model, self.progress_changed.emit), remember=False,
             )
 
+    def _retry_soundness(self) -> None:
+        result = self._evaluation
+        if not result or self.host.busy or result.metrics["soundness"]["outcome"] not in RETRYABLE_SOUNDNESS:
+            return
+        dataset = self.host.state.dataset
+        stop = Event()
+
+        def publish(updated):
+            self._retry_stop = None
+            self.host.state.save_result(dataset, QUALITY_KEY, updated)
+
+        if self.host.run_task(
+            QUALITY_KEY, f"Pemeriksaan ulang soundness {result.model.name}",
+            lambda _: retry_soundness(result, stop.is_set), remember=False, on_result=publish,
+        ):
+            self._retry_stop = stop
+            self.status_label.setText("Memeriksa soundness tanpa batas waktu. Empat skor tetap tersedia.")
+            self._sync(False)
+
+    def _stop_retry(self) -> None:
+        if self._retry_stop is not None:
+            self._retry_stop.set()
+            self.stop_button.setEnabled(False)
+            self.status_label.setText("Menghentikan pemeriksaan soundness…")
+
     @Slot()
     def open_evaluation(self) -> None:
         self.host.navigate(QUALITY_KEY)
@@ -243,6 +286,7 @@ class ModelQualityPage(QScrollArea):
     def _task_failed(self, key: str, message: str) -> None:
         if key == QUALITY_KEY:
             self._running = False
+            self._retry_stop = None
             self.status_label.setText(f"Evaluasi gagal. {message}")
 
     @Slot()

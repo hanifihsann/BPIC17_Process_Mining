@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import multiprocessing
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import islice
 from math import isfinite
 from time import perf_counter
@@ -28,7 +28,10 @@ METRICS = {
 }
 SOUNDNESS_LABELS = {
     "SOUND": "Sound", "NOT_SOUND": "Not Sound", "TIMEOUT": "N/A · Timeout", "ERROR": "N/A · Error",
+    "CANCELLED": "N/A · Dihentikan",
 }
+RETRYABLE_SOUNDNESS = frozenset(("TIMEOUT", "CANCELLED"))
+_CANCELLED_MESSAGE = "Pemeriksaan dihentikan. Status model belum ditentukan."
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +163,17 @@ def evaluate_model(
     return ModelEvaluation(model, metrics, perf_counter() - started)
 
 
+def retry_soundness(result: ModelEvaluation, cancelled: Callable[[], bool]) -> ModelEvaluation:
+    """Run PM4Py again on the same model without a deadline, retaining the four scores."""
+    model = result.model
+    started = perf_counter()
+    soundness = _bounded_soundness(model.net, model.initial, model.final, None, cancelled)
+    return replace(
+        result, metrics={**result.metrics, "soundness": soundness},
+        duration_seconds=result.duration_seconds + perf_counter() - started,
+    )
+
+
 def _metric_result(value: Any = None, error: Exception | str | None = None) -> dict[str, Any]:
     """Return a UI-safe metric result without turning failures into zero."""
     if error is not None:
@@ -203,14 +217,24 @@ def _send_soundness(connection, net: PetriNet, initial: Marking, final: Marking)
         connection.send(_soundness_result(net, initial, final))
 
 
-def _bounded_soundness(net: PetriNet, initial: Marking, final: Marking, timeout: float) -> dict[str, Any]:
-    """Allow other metrics to finish when the coverability graph is too expensive."""
+def _bounded_soundness(
+    net: PetriNet, initial: Marking, final: Marking, timeout: float | None,
+    cancelled: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """Run WOFLAN in a child process so reaching a deadline or cancelling frees the worker."""
+    if cancelled and cancelled():
+        return _unavailable_soundness("CANCELLED", _CANCELLED_MESSAGE)
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(target=_send_soundness, args=(sender, net, initial, final), daemon=True)
     try:
         process.start()
         sender.close()
+        if timeout is None and cancelled is not None:
+            while not cancelled():
+                if receiver.poll(0.2):
+                    return receiver.recv()
+            return _unavailable_soundness("CANCELLED", _CANCELLED_MESSAGE)
         if receiver.poll(timeout):
             return receiver.recv()
         return _unavailable_soundness(

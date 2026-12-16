@@ -4,9 +4,19 @@ Panduan ini memakai `cases/BPI_Challenge_2012.xes`. Log asli berisi 13.087 case,
 
 ## A · Filtering dan bukti hasil
 
-1. Impor log asli dari **Event log → Import Dataset**. Buka **Event log → Filter**, pilih preset `A.1` sampai `A.7`, lalu klik **Terapkan filter**. Memilih preset mengganti aturan sebelumnya. Setiap preset diterapkan pada file sumber yang sedang diimpor.
-2. Pada setiap hasil, tunjukkan **Cakupan kerja** untuk jumlah case, event, aktivitas unik, dan varian. Buka **Case terpilih** untuk melihat Case ID dan klik dua kali pada baris untuk melihat event hasil filter di **Case Explorer**. Tab **Bukti jawaban** menampilkan nama aktivitas yang hilang atau Case ID yang mendukung jawaban.
-3. Setelah A.1, klik **Ekspor XES aktif** dan simpan dengan nama `BPIC2012_A.xes`. Untuk A.5, impor file tersebut agar preset A.5 muncul. Impor ulang log asli sebelum A.6 dan A.7. Gunakan nama lain jika mengekspor hasil dari preset berikutnya.
+1. Impor log asli dari **Event log → Import Dataset**. Buka **Event log → Filter**. Pilih jenis filter, isi nilai, klik **Tambah aturan** untuk setiap aturan, lalu klik **Terapkan filter**. Gunakan **Pulihkan log lengkap** sebelum memulai soal independen berikutnya.
+2. Pada setiap hasil, buka **Cakupan kerja** untuk jumlah case, event, aktivitas unik, dan varian. Klik dua kali pada baris **Case terpilih** untuk membuka event hasil filter di **Case Explorer**. Di **Analisis hasil**, pilih analisis dan klik **Hitung pada log aktif**.
+3. Setelah A.1, klik **Ekspor XES aktif** dan simpan dengan nama `BPIC2012_A.xes`. Impor berkas tersebut untuk A.5. Impor ulang log asli untuk A.6–A.7. Jika mengekspor hasil lain, gunakan nama berkas yang berbeda.
+
+| Soal | Aturan di Filter | Analisis hasil |
+|---|---|---|
+| A.1 | **Prefix aktivitas (pilih event)** dengan nilai `A_` | **Case mengandung aktivitas** `A_CANCELLED` |
+| A.2 | **Lifecycle transition (pilih event)** dengan nilai `COMPLETE` | **Aktivitas hilang dari log sumber** |
+| A.3 | **Rentang numerik atribut case**, pilih `AMOUNT_REQ` dengan batas `10000` dan `20000` | **Case mengandung aktivitas** `A_APPROVED`. Baca persentase pada ringkasan. |
+| A.4 | **Mengandung aktivitas** `A_APPROVED` | **Case tanpa aktivitas** `O_ACCEPTED`. Baca Case ID pada tabel. |
+| A.5 | Pada sublog A.1, gabungkan **Dimulai dengan** `A_SUBMITTED` dan **Diakhiri dengan** `A_DECLINED` | **Case mengandung aktivitas** `A_PREACCEPTED` |
+| A.6 | **Tanggal mulai case (zona waktu asli)**, dari 1 sampai 30 November 2011 | **Case punya event setelah tanggal (zona waktu asli)**, isi 30 November 2011. |
+| A.7 | **Varian teratas** dengan jumlah `5` | **Case mengandung aktivitas** `A_DECLINED`. Buka **Peta dan varian → Varian** untuk melihat frekuensinya. |
 
 | Soal | Case | Event | Aktivitas unik | Varian | Jawaban dan bukti |
 |---|---:|---:|---:|---:|---|
@@ -22,7 +32,7 @@ A.1 dan A.2 memilih event dan mengecualikan case yang kehilangan seluruh event. 
 
 ## B · Discovery dan struktur model
 
-Impor ulang `BPIC2012_A.xes` melalui **Import Dataset**. Buka **Analisis proses → Bandingkan model → Temukan 3 model**. Pilih setiap miner di tab **Petri net** untuk menunjukkan marking awal dan akhir. Klik **Sorot A_APPROVED, A_REGISTERED, dan A_ACTIVATED**, lalu buka **Struktur dan relasi** untuk melihat hasil pemeriksaan pada marking yang dapat dicapai.
+Impor ulang `BPIC2012_A.xes` melalui **Import Dataset**. Buka **Analisis proses → Bandingkan model → Temukan 3 model**. Di **Struktur dan relasi**, pilih `A_APPROVED`, `A_REGISTERED`, dan `A_ACTIVATED`, lalu klik **Analisis relasi dan sorot**. Buka setiap miner di tab **Petri net** untuk melihat aktivitas yang disorot serta marking awal dan akhir.
 
 Ketiganya memakai **60.849 event dari 13.087 case**, dengan label `concept:name`. Pengujian memakai PM4Py 2.7.23.13 dalam konfigurasi lokal, Alpha default, Heuristics `dependency_threshold=0.5`, dan Inductive `noise_threshold=0.0` serta `multi_processing=False`.
 
@@ -39,6 +49,8 @@ Pada masing-masing model, aplikasi menemukan marking yang dapat mengaktifkan `A_
 
 Klik **Evaluasi 3 model** pada halaman yang sama. Aplikasi memakai model dari langkah B dan proyeksi log yang sama untuk setiap evaluasi. Tabel menampilkan soundness, empat metrik, dan keterangan PM4Py jika pemeriksaan gagal atau melewati batas waktu.
 
+Pemeriksaan soundness pertama memiliki batas 60 detik per model. Jika muncul **N/A · Timeout**, klik **Ulangi soundness tanpa batas waktu** untuk memeriksa kembali model yang statusnya belum tersedia. **Hentikan pemeriksaan** membatalkan proses ulang. Kedua tindakan mempertahankan empat skor yang sudah dihitung.
+
 | Parameter | Alpha Miner | Heuristics Miner | Inductive Miner |
 |---|---:|---:|---:|
 | Soundness | Not Sound | Not Sound | Sound |
@@ -54,12 +66,10 @@ Klik **Evaluasi 3 model** pada halaman yang sama. Aplikasi memakai model dari la
 | Anggota | Bagian | Yang ditunjukkan saat praktik |
 |---|---|---|
 | 1 | A.1–A.3 | Impor BPIC2012 asli. Tunjukkan dua filter event dan satu filter numerik. Simpan `BPIC2012_A.xes`, lalu jelaskan jumlah pembatalan, aktivitas yang hilang, dan persentase persetujuan. |
-| 2 | A.4–A.5 dan model Alpha pada B | Tunjukkan tiga Case ID tanpa `O_ACCEPTED`, impor sublog untuk A.5, lalu buktikan hitungan `A_PREACCEPTED`. Pada B, jelaskan struktur dan relasi di Petri net Alpha. |
-| 3 | A.6 dan model Heuristics pada B | Impor kembali log asli. Jelaskan tanggal mulai dalam zona waktu asli dan buka contoh case dengan event Desember. Pada B, jelaskan marking, struktur, dan relasi pada model Heuristics. |
-| 4 | A.7 dan model Inductive pada B | Jelaskan lima varian teratas dan persentase penolakan. Impor ulang `BPIC2012_A.xes`, jalankan **Temukan 3 model**, lalu jelaskan model Inductive dan rangkum perbandingan struktur ketiga model. |
+| 2 | A.4–A.6 | Periksa Case ID tanpa `O_ACCEPTED`, hitung `A_PREACCEPTED` pada sublog A.1, lalu kembali ke log asli untuk analisis tanggal dan zona waktu. |
+| 3 | A.7 dan model Alpha pada B | Periksa frekuensi lima varian dan persentase penolakan. Impor `BPIC2012_A.xes`, jalankan discovery ketiga miner, lalu jelaskan Petri net Alpha. |
+| 4 | Model Heuristics dan Inductive pada B | Periksa marking dan relasi kedua Petri net. Bandingkan jumlah place, visible transition, silent transition, dan arc dari ketiga model. |
 | 5 | Seluruh C | Jalankan evaluasi model yang dibuat pada B, tampilkan tabel kualitas, lalu jelaskan trade-off dan pilihan model terbaik. |
-
-Selesaikan A.1–A.7 berurutan. Setelah anggota 4 menyiapkan tiga model pada awal B, anggota 2 menunjukkan Alpha, anggota 3 menunjukkan Heuristics, dan anggota 4 menutup dengan Inductive serta perbandingan struktur. Anggota 5 melanjutkan dari hasil discovery tersebut untuk C.
 
 ## Pengujian ulang
 
@@ -67,4 +77,4 @@ Selesaikan A.1–A.7 berurutan. Setelah anggota 4 menyiapkan tiga model pada awa
 .\.venv\Scripts\python.exe -m tests.verify_bpic2012 cases/BPI_Challenge_2012.xes
 ```
 
-Pengujian mengimpor BPIC2012, memeriksa tujuh hasil terhadap hitungan XML independen, menyimpan dan memuat kembali sublog A.1, lalu menjalankan discovery serta evaluasi dari antarmuka aplikasi. Gunakan `--output` dengan direktori baru untuk menyimpan hasil ekspor pengujian.
+Pengujian menjalankan tujuh aturan dan analisis dari kontrol GUI umum, memeriksa hasil terhadap angka acuan, serta menyimpan dan memuat kembali sublog A.1. Pengujian juga memilih aktivitas sendiri untuk analisis relasi dan menjalankan evaluasi dari GUI. Gunakan `--output` dengan direktori baru untuk menyimpan hasil ekspor pengujian.

@@ -144,6 +144,7 @@ class MainWindow(QMainWindow):
     task_started = Signal(str)
     task_failed = Signal(str, str)
     theme_changed = Signal(object)
+    shutdown_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -552,6 +553,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API name
         if self.busy:
             self._close_requested = True
+            self.shutdown_requested.emit()
             self.feedback.display("Menunggu proses selesai sebelum menutup aplikasi…", "busy")
             self._sync_controls()
             event.ignore()
